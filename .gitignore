@@ -1,0 +1,8 @@
+/code/build/
+*.log
+__pycache__/
+.direnv/
+/result
+/.agents/
+/.aws/
+/.codex/

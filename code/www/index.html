@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>По проводам — как устроены компьютерные сети</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="wrap masthead"><a href="/" class="brand">по проводам<span>↗</span></a><span class="edition">Заметки о сетях / 01</span></header>
+  <main class="wrap">
+    <section class="hero">
+      <p class="eyebrow">От одного компьютера к другому</p>
+      <h1>Между «отправить»<br>и «получено».</h1>
+      <p class="intro">Каждая страница в браузере — маленькое путешествие данных.
+        Разбираемся, как компьютеры находят друг друга и договариваются об обмене.</p>
+      <a class="button" href="#journey">Пройти путь пакета <span>↓</span></a>
+    </section>
+    <section id="journey" aria-labelledby="journey-title">
+      <div class="section-heading"><h2 id="journey-title">Один запрос. Несколько уровней.</h2><span>01 — 04</span></div>
+      <div class="cards">
+        <article><span class="number">01 / DNS</span><h3>Найти адрес</h3><p>Доменное имя удобно человеку. DNS помогает получить IP-адрес, по которому можно связаться с сервером.</p></article>
+        <article><span class="number">02 / IP</span><h3>Выбрать маршрут</h3><p>Маршрутизаторы передают пакеты между сетями. Каждый следующий узел приближает данные к получателю.</p></article>
+        <article><span class="number">03 / TCP</span><h3>Доставить по порядку</h3><p>TCP создаёт надёжный поток байтов: следит за порядком и повторяет передачу потерянных данных.</p></article>
+        <article><span class="number">04 / HTTP</span><h3>Попросить страницу</h3><p>Браузер отправляет запрос, сервер отвечает статусом, заголовками и содержимым. Так появилась и эта страница.</p></article>
+      </div>
+    </section>
+    <section class="note"><span class="eyebrow">Любопытная деталь</span><h2>Соединение не равно поток.</h2><p>Один поток сервера может обслуживать несколько клиентов: ждать готовности сокетов и по очереди передавать им небольшие порции данных. Пока один клиент ждёт, остальные продолжают получать ответ.</p></section>
+  </main>
+  <footer class="wrap"><span>Компьютерные сети · 2026</span><span>Маленькая страница о больших связях.</span></footer>
+</body>
+</html>

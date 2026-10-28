@@ -1,0 +1,175 @@
+#include "connection.h"
+#include "files.h"
+#include "log.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/sendfile.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+#define WRITE_BUDGET (256 * 1024)
+
+uint64_t monotonic_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
+}
+
+struct connection *connection_create(int fd, unsigned worker, const char *peer)
+{
+    struct connection *connection = calloc(1, sizeof(*connection));
+    if (!connection) return NULL;
+    connection->fd = fd;
+    connection->file_fd = -1;
+    connection->worker = worker;
+    connection->outcome = "closed";
+    connection->started = connection->progress = monotonic_ms();
+    snprintf(connection->peer, sizeof(connection->peer), "%s", peer);
+    return connection;
+}
+
+void connection_destroy(struct connection *connection)
+{
+    log_event("INFO", "worker=%u peer=%s method=%s target=%.512s status=%d "
+              "bytes=%llu duration_ms=%llu outcome=%s", connection->worker,
+              connection->peer, connection->request.method,
+              connection->request.target, connection->status,
+              connection->bytes_sent,
+              (unsigned long long)(monotonic_ms() - connection->started),
+              connection->outcome);
+    if (connection->file_fd >= 0) close(connection->file_fd);
+    close(connection->fd);
+    free(connection);
+}
+
+static bool prepare(struct connection *connection, int status,
+                    const char *type, off_t size)
+{
+    connection->status = status;
+    connection->writing = true;
+    connection->progress = monotonic_ms();
+    unsigned long long length = (unsigned long long)size;
+    if (status != 200) {
+        int count = snprintf(connection->error_body, sizeof(connection->error_body),
+                             "%d %s\n", status, http_reason(status));
+        connection->error_size = (size_t)count;
+        length = connection->error_size;
+        type = "text/plain; charset=utf-8";
+    }
+    int count = http_response(connection->header, sizeof(connection->header),
+                              status, type, length);
+    if (count < 0) {
+        connection->outcome = "header_error";
+        return false;
+    }
+    connection->header_size = (size_t)count;
+    return true;
+}
+
+bool connection_read(struct connection *connection, int root_fd)
+{
+    ssize_t received = recv(connection->fd, connection->input + connection->input_size,
+                            HTTP_HEADER_LIMIT - connection->input_size, 0);
+    if (received < 0) {
+        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return true;
+        connection->outcome = "read_error";
+        return false;
+    }
+    if (received == 0) {
+        connection->outcome = "peer_closed";
+        return false;
+    }
+    connection->progress = monotonic_ms();
+    connection->input_size += (size_t)received;
+    connection->input[connection->input_size] = '\0';
+    /* Also suppress bodies for HEAD errors detected before full parsing. */
+    connection->request.head = connection->input_size >= 5 &&
+                               !memcmp(connection->input, "HEAD ", 5);
+    char *end = strstr(connection->input, "\r\n\r\n");
+    size_t size = end ? (size_t)(end - connection->input) + 4 : connection->input_size;
+    if (memchr(connection->input, '\0', size)) return prepare(connection, 400, NULL, 0);
+    if (!end) {
+        if (connection->input_size == HTTP_HEADER_LIMIT)
+            return prepare(connection, 431, NULL, 0);
+        return true;
+    }
+    connection->input[size] = '\0';
+    int status = http_parse(connection->input, &connection->request);
+    if (status != 200) return prepare(connection, status, NULL, 0);
+    struct static_file file;
+    status = files_open(root_fd, connection->request.target, &file);
+    if (status != 200) return prepare(connection, status, NULL, 0);
+    connection->file_fd = file.fd;
+    connection->file_size = file.size;
+    return prepare(connection, 200, file.type, file.size);
+}
+
+static bool write_error(struct connection *connection)
+{
+    if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return true;
+    connection->outcome = "write_error";
+    return false;
+}
+
+bool connection_write(struct connection *connection)
+{
+    size_t budget = WRITE_BUDGET;
+    while (budget) {
+        ssize_t sent;
+        if (connection->header_sent < connection->header_size) {
+            sent = send(connection->fd, connection->header + connection->header_sent,
+                        connection->header_size - connection->header_sent, MSG_NOSIGNAL);
+            if (sent < 0) return write_error(connection);
+            connection->header_sent += (size_t)sent;
+        } else if (connection->request.head) {
+            connection->outcome = "complete";
+            return false;
+        } else if (connection->file_fd >= 0 &&
+                   connection->file_offset < connection->file_size) {
+            off_t remaining = connection->file_size - connection->file_offset;
+            size_t count = remaining > (off_t)budget ? budget : (size_t)remaining;
+            sent = sendfile(connection->fd, connection->file_fd,
+                            &connection->file_offset, count);
+            if (sent < 0) return write_error(connection);
+            if (sent == 0) {
+                connection->outcome = "file_truncated";
+                return false;
+            }
+            connection->bytes_sent += (unsigned long long)sent;
+        } else if (connection->error_sent < connection->error_size) {
+            sent = send(connection->fd, connection->error_body + connection->error_sent,
+                        connection->error_size - connection->error_sent, MSG_NOSIGNAL);
+            if (sent < 0) return write_error(connection);
+            connection->error_sent += (size_t)sent;
+            connection->bytes_sent += (unsigned long long)sent;
+        } else {
+            connection->outcome = "complete";
+            return false;
+        }
+        if (sent == 0) {
+            connection->outcome = "write_error";
+            return false;
+        }
+        budget -= (size_t)sent;
+        connection->progress = monotonic_ms();
+    }
+    return true;
+}
+
+bool connection_check_timeout(struct connection *connection, uint64_t now,
+                              unsigned timeout_seconds)
+{
+    uint64_t limit = (uint64_t)timeout_seconds * 1000;
+    if (!connection->writing && now - connection->started >= limit)
+        return prepare(connection, 408, NULL, 0);
+    if (connection->writing && now - connection->progress >= limit) {
+        connection->outcome = "write_timeout";
+        return false;
+    }
+    return true;
+}
