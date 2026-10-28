@@ -1,4 +1,5 @@
 /code/build/
+/report/build/
 *.log
 __pycache__/
 .direnv/

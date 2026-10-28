@@ -98,6 +98,8 @@ Python используется только для тестов.
 
 ## Документация
 
+- [РПЗ на LaTeX и инструкция сборки](report/README.md) — ветка `report`;
+  `nix-shell --run 'make -C report'`, результат `report/build/main.pdf`.
 - [Требования и границы этапа](docs/REQUIREMENTS.md)
 - [Архитектура и владение ресурсами](docs/ARCHITECTURE.md)
 - [Проверки и подготовка нагрузочных измерений](docs/TESTING.md)
