@@ -1,0 +1,35 @@
+started: 2026-10-29T13:43:21+0300
+system: Linux-7.3.0-x86_64-with-glibc2.44
+python: 3.14.8
+cpu_affinity: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+rlimit_nofile: (524288, 524288)
+cpu: 11th Gen Intel(R) Core(TM) i9-11900 @ 2.50GHz
+MemTotal:       32708648 kB
+MemAvailable:   29968096 kB
+loadavg_start: 0.83 0.43 0.31 2/846 9816
+cpu_governor: powersave
+gcc --version: gcc (GCC) 16.2.0
+Copyright (C) 2026 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+make --version: GNU Make 4.4.1
+Built for x86_64-pc-linux-gnu
+Copyright (C) 1988-2023 Free Software Foundation, Inc.
+License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>
+This is free software: you are free to change and redistribute it.
+There is NO WARRANTY, to the extent permitted by law.
+git rev-parse HEAD: 23f466f11f31f7bd3d60e7945dd5383bfdca9619
+git rev-parse HEAD:code/src: ed097969743f1ddeb54a0e16cef05d748b5f487c
+git status --short: ?? tests/results/
+?? tests/run-load.sh
+df -T /tmp: Filesystem     Type 1K-blocks     Used Available Use% Mounted on
+/dev/sda5      ext4 195315340 82256796 103064256  45% /
+server_sha256: ef36b550b227cb5f738d11fcc5d94f5dd5c64e6fe7bc1ea625e3bf6a5ff500d4
+html_bytes: 3222
+server: 4 threads; max-connections=512 (throughput), 992 (connections); timeout=15 s
+client: 127.0.0.1; Python threads; socket-timeout=10 s; no CPU pinning
+series: clients=1,8,32,128; 15 s; warmup=3 s per client count; repetitions=3
+cache_and_log: freshly written/copied files in /tmp, then warmup; normal file cache; synchronous log in /tmp; no fsync
+instrumentation: no sanitizers or strace during measurements
+finished: 2026-10-29T13:53:13+0300
+loadavg_end: 5.12 4.01 2.19 1/1045 15801
