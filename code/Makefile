@@ -9,7 +9,7 @@ OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES))
 TARGET := $(BUILD)/http-server
 UNIT_SOURCES := tests/unit.c src/http.c src/files.c src/log.c
 
-.PHONY: all test unit integration sanitize clean run
+.PHONY: all test unit integration load sanitize clean run
 all: $(TARGET)
 
 $(TARGET): $(OBJECTS)
@@ -28,6 +28,9 @@ unit: $(BUILD)/unit-tests
 
 integration: $(TARGET)
 	python3 tests/integration.py $(abspath $(TARGET))
+
+load: $(TARGET)
+	python3 tests/load.py $(abspath $(TARGET)) $(LOAD_ARGS)
 
 test: unit integration
 
