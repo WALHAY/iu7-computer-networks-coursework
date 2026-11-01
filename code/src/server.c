@@ -28,6 +28,24 @@ struct worker {
     unsigned id;
 };
 
+#ifdef __APPLE__
+static int prepare_socket(int fd)
+{
+    if (fd < 0) return -1;
+    int status = fcntl(fd, F_GETFL);
+    int flags = fcntl(fd, F_GETFD);
+    if (status < 0 || flags < 0 ||
+        fcntl(fd, F_SETFL, status | O_NONBLOCK) < 0 ||
+        fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
+        int error = errno;
+        close(fd);
+        errno = error;
+        return -1;
+    }
+    return fd;
+}
+#endif
+
 static int listen_socket(const struct config *config)
 {
     struct sockaddr_in address = {.sin_family = AF_INET,
@@ -37,7 +55,11 @@ static int listen_socket(const struct config *config)
         errno = EINVAL;
         return -1;
     }
+#ifdef __APPLE__
+    int fd = prepare_socket(socket(AF_INET, SOCK_STREAM, 0));
+#else
     int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+#endif
     if (fd < 0) return -1;
     if (fd >= FD_SETSIZE) {
         close(fd);
@@ -82,8 +104,12 @@ static void accept_clients(struct worker *worker, struct connection **clients,
         if (!reserve(server)) break;
         struct sockaddr_in address;
         socklen_t size = sizeof(address);
+#ifdef __APPLE__
+        int fd = prepare_socket(accept(server->listener, (struct sockaddr *)&address, &size));
+#else
         int fd = accept4(server->listener, (struct sockaddr *)&address, &size,
                          SOCK_NONBLOCK | SOCK_CLOEXEC);
+#endif
         if (fd < 0) {
             int error = errno;
             atomic_fetch_sub(&server->active, 1);

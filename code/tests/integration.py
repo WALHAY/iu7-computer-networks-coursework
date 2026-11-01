@@ -145,7 +145,10 @@ class HTTPTests(unittest.TestCase):
     def test_large_file_integrity(self):
         digest = hashlib.sha256()
         with self.server.connect() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
             sock.sendall(request_bytes("/large.bin"))
+            # Fill the send buffer, then verify partial transfers resume intact.
+            time.sleep(0.1)
             initial = b""
             while b"\r\n\r\n" not in initial:
                 initial += sock.recv(65536)
@@ -159,6 +162,8 @@ class HTTPTests(unittest.TestCase):
                 count += len(data)
         self.assertEqual(count, 128 * 1024 * 1024)
         self.assertEqual(digest.digest(), self.digest.digest())
+        self.assertRegex(self.server.log.read_text(),
+                         r"status=200 bytes=134217728 duration_ms=\d+ outcome=complete")
         fields, _ = self.assert_response("/large.bin", 200, "HEAD")
         self.assertEqual(int(fields["Content-Length"]), count)
 
@@ -291,21 +296,7 @@ class HTTPTests(unittest.TestCase):
         for sock in held:
             self.addCleanup(sock.close)
             sock.sendall(b"GET / HTTP/1.1\r\nHost:")
-        # Wait until the listener plus exactly four client sockets are owned.
-        deadline = time.monotonic() + 2
-        while time.monotonic() < deadline:
-            fds = Path(f"/proc/{server.process.pid}/fd")
-            sockets = []
-            for fd in fds.iterdir():
-                try:
-                    if os.readlink(fd).startswith("socket:"):
-                        sockets.append(fd)
-                except FileNotFoundError:
-                    pass
-            if len(sockets) == 5:
-                break
-            time.sleep(0.02)
-        self.assertEqual(len(sockets), 5)
+        # Four incomplete requests occupy the limit; the fifth must wait.
         with server.connect() as waiting:
             waiting.sendall(request_bytes())
             self.assertEqual(select.select([waiting], [], [], 0.15)[0], [])

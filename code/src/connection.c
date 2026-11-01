@@ -6,7 +6,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __APPLE__
+#include <sys/uio.h>
+#else
 #include <sys/sendfile.h>
+#endif
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -116,6 +120,24 @@ static bool write_error(struct connection *connection)
     return false;
 }
 
+static ssize_t send_file(struct connection *connection, size_t count)
+{
+#ifdef __APPLE__
+    off_t sent = (off_t)count;
+    int result = sendfile(connection->file_fd, connection->fd,
+                          connection->file_offset, &sent, NULL, 0);
+    /* macOS может передать часть данных даже при EAGAIN или EINTR. */
+    if (sent > 0) {
+        connection->file_offset += sent;
+        return (ssize_t)sent;
+    }
+    return result < 0 ? -1 : 0;
+#else
+    return sendfile(connection->fd, connection->file_fd,
+                    &connection->file_offset, count);
+#endif
+}
+
 bool connection_write(struct connection *connection)
 {
     size_t budget = WRITE_BUDGET;
@@ -123,7 +145,7 @@ bool connection_write(struct connection *connection)
         ssize_t sent;
         if (connection->header_sent < connection->header_size) {
             sent = send(connection->fd, connection->header + connection->header_sent,
-                        connection->header_size - connection->header_sent, MSG_NOSIGNAL);
+                        connection->header_size - connection->header_sent, 0);
             if (sent < 0) return write_error(connection);
             connection->header_sent += (size_t)sent;
         } else if (connection->request.head) {
@@ -133,8 +155,7 @@ bool connection_write(struct connection *connection)
                    connection->file_offset < connection->file_size) {
             off_t remaining = connection->file_size - connection->file_offset;
             size_t count = remaining > (off_t)budget ? budget : (size_t)remaining;
-            sent = sendfile(connection->fd, connection->file_fd,
-                            &connection->file_offset, count);
+            sent = send_file(connection, count);
             if (sent < 0) return write_error(connection);
             if (sent == 0) {
                 connection->outcome = "file_truncated";
@@ -143,7 +164,7 @@ bool connection_write(struct connection *connection)
             connection->bytes_sent += (unsigned long long)sent;
         } else if (connection->error_sent < connection->error_size) {
             sent = send(connection->fd, connection->error_body + connection->error_sent,
-                        connection->error_size - connection->error_sent, MSG_NOSIGNAL);
+                        connection->error_size - connection->error_sent, 0);
             if (sent < 0) return write_error(connection);
             connection->error_sent += (size_t)sent;
             connection->bytes_sent += (unsigned long long)sent;
