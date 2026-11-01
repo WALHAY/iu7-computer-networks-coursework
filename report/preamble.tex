@@ -14,34 +14,58 @@
 \widowpenalty=10000
 
 \usepackage{titlesec}
-\titleformat{\chapter}[block]{\normalfont\normalsize\bfseries}
-  {\hspace{\parindent}\thechapter}{0.5em}{\raggedright}
+\newcommand{\headingfont}{\normalfont\normalsize\bfseries
+  \hyphenpenalty=10000\exhyphenpenalty=10000}
+\titleformat{\chapter}[block]{\headingfont}
+  {\hspace{1.25cm}\thechapter}{0.5em}{\raggedright}
 \titleformat{name=\chapter,numberless}[block]
-  {\normalfont\normalsize\bfseries\centering}{}{0pt}{}
+  {\headingfont\centering}{}{0pt}{}
 \titlespacing*{\chapter}{0pt}{0pt}{20pt}
-\titleformat{\section}{\normalfont\normalsize\bfseries}{\thesection}{0.5em}{}
+\titleformat{\section}{\headingfont}{\thesection}{0.5em}{}
 \titlespacing*{\section}{\parindent}{18pt}{10pt}
 \setcounter{secnumdepth}{1}
 \setcounter{tocdepth}{1}
 \usepackage[titles]{tocloft}
 \setlength{\cftbeforechapskip}{0.3em}
+\renewcommand{\cftchapfont}{\normalfont}
+\renewcommand{\cftchappagefont}{\normalfont}
+\renewcommand{\cftchapleader}{\cftdotfill{\cftdotsep}}
+\setlength{\cftsecindent}{2\fontcharwd\font`0}
 \addto\captionsrussian{\renewcommand{\contentsname}{СОДЕРЖАНИЕ}}
 
 \usepackage{amsmath}
+\counterwithout{figure}{chapter}
+\counterwithout{table}{chapter}
+\counterwithout{equation}{chapter}
+\AddToHook{env/equation/begin}{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}}
+\newenvironment{symbolexplanation}
+  {\par\begingroup\parskip=0pt\parindent=1.25cm}
+  {\par\endgroup}
 \usepackage{array,tabularx,longtable}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\renewcommand{\tabularxcolumn}[1]{>{\raggedright\arraybackslash}p{#1}}
 \usepackage{enumitem}
-\setlist{nosep,leftmargin=\parindent}
+\setlist{nosep,labelindent=\parindent,leftmargin=*,align=left}
 \setlist[itemize]{label=---}
 \setlist[enumerate]{label=\arabic*)}
 \usepackage{graphicx}
 \usepackage{caption}
-\captionsetup{labelsep=endash,font=small}
-\captionsetup[figure]{name=Рисунок,justification=centering}
-\captionsetup[table]{name=Таблица,justification=raggedright,singlelinecheck=false}
+\DeclareCaptionLabelSeparator{gost}{\space---\space}
+\DeclareCaptionFont{nohyphen}{\hyphenpenalty=10000\exhyphenpenalty=10000}
+\captionsetup{labelsep=gost,font=small}
+\captionsetup[figure]{name=Рисунок,justification=centering,
+  font={small,stretch=1,nohyphen}}
+\captionsetup[table]{name=Таблица,justification=raggedright,
+  singlelinecheck=false,font={small,stretch=1}}
 \usepackage{listings}
-\lstset{language=C,basicstyle=\small\ttfamily,breaklines=true,
+\lstset{numberbychapter=false,language=C,basicstyle=\small\ttfamily,breaklines=true,
   columns=fullflexible,keepspaces=true,showstringspaces=false,
-  frame=single,captionpos=t,aboveskip=12pt,belowskip=12pt}
+  frame=single,framesep=3pt,framerule=0.4pt,xleftmargin=4pt,xrightmargin=4pt,
+  captionpos=t,aboveskip=12pt,belowskip=12pt}
 \addto\captionsrussian{\renewcommand{\lstlistingname}{Листинг}}
 
 \usepackage{tikz}
@@ -54,8 +78,31 @@
   pdfauthor={Колоколов Г. И.},pdfsubject={Курсовая работа по компьютерным сетям}}
 \urlstyle{same}
 \newcommand{\unnumberedchapter}[1]{\chapter*{#1}\addcontentsline{toc}{chapter}{#1}}
-\newcommand{\code}[1]{\texttt{#1}}
-\renewcommand{\bibname}{СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ}
+\newcommand{\code}[1]{\texttt{\pdfnoligatures\font #1}}
+\addto\captionsrussian{\renewcommand{\bibname}{СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ}}
 \makeatletter
+% Нижние выносные элементы последней строки учитываются в высоте страницы.
+\maxdepth=0pt
+\@maxdepth=0pt
+% При несимметричных полях центр листа левее центра текстового блока на 7,5 мм.
+\renewcommand{\ps@plain}{%
+  \let\@mkboth\@gobbletwo
+  \let\@oddhead\@empty
+  \let\@evenhead\@empty
+  \def\@oddfoot{\hfil\hspace*{-15mm}\thepage\hfil}%
+  \let\@evenfoot\@oddfoot}
+\pagestyle{plain}
 \renewcommand{\@biblabel}[1]{#1.}
+\renewenvironment{thebibliography}[1]
+  {\unnumberedchapter{\bibname}%
+   \list{\@biblabel{\@arabic\c@enumiv}}%
+     {\setlength{\leftmargin}{0pt}%
+      \setlength{\itemindent}{\dimexpr\parindent+0.5em\relax}%
+      \setlength{\labelwidth}{0pt}%
+      \setlength{\labelsep}{0.5em}%
+      \setlength{\itemsep}{0.5\baselineskip}%
+      \setlength{\parsep}{0pt}%
+      \usecounter{enumiv}}%
+   \sloppy\clubpenalty=10000\widowpenalty=10000}
+  {\endlist}
 \makeatother
