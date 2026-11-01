@@ -1,5 +1,11 @@
 { pkgs ? import <nixpkgs> {} }:
 
+let
+  reportTex = pkgs.texliveSmall.withPackages (ps: with ps; [
+    collection-langcyrillic cm-super tempora greek-fontenc
+    extsizes titlesec setspace enumitem caption tocloft listings pgf latexmk
+  ]);
+in
 pkgs.mkShell {
   packages = with pkgs; [
     gcc
@@ -9,9 +15,12 @@ pkgs.mkShell {
     git
     strace
     wrk
+    reportTex
+    poppler-utils
+    ripgrep
   ];
 
   shellHook = ''
-    echo "C17 HTTP server: make -C code; make -C code test"
+    echo "Server: make; make test. Report: make -C report"
   '';
 }

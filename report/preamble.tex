@@ -1,0 +1,61 @@
+\usepackage[T2A]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[english,russian]{babel}
+\usepackage{tempora}
+\usepackage[left=30mm,right=15mm,top=20mm,bottom=20mm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+\usepackage{indentfirst}
+\setlength{\parindent}{1.25cm}
+\setlength{\parskip}{0pt}
+\setlength{\emergencystretch}{2em}
+\raggedbottom
+\clubpenalty=10000
+\widowpenalty=10000
+
+\usepackage{titlesec}
+\titleformat{\chapter}[block]{\normalfont\normalsize\bfseries}
+  {\hspace{\parindent}\thechapter}{0.5em}{\raggedright}
+\titleformat{name=\chapter,numberless}[block]
+  {\normalfont\normalsize\bfseries\centering}{}{0pt}{}
+\titlespacing*{\chapter}{0pt}{0pt}{20pt}
+\titleformat{\section}{\normalfont\normalsize\bfseries}{\thesection}{0.5em}{}
+\titlespacing*{\section}{\parindent}{18pt}{10pt}
+\setcounter{secnumdepth}{1}
+\setcounter{tocdepth}{1}
+\usepackage[titles]{tocloft}
+\setlength{\cftbeforechapskip}{0.3em}
+\addto\captionsrussian{\renewcommand{\contentsname}{СОДЕРЖАНИЕ}}
+
+\usepackage{amsmath}
+\usepackage{array,tabularx,longtable}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=\parindent}
+\setlist[itemize]{label=---}
+\setlist[enumerate]{label=\arabic*)}
+\usepackage{graphicx}
+\usepackage{caption}
+\captionsetup{labelsep=endash,font=small}
+\captionsetup[figure]{name=Рисунок,justification=centering}
+\captionsetup[table]{name=Таблица,justification=raggedright,singlelinecheck=false}
+\usepackage{listings}
+\lstset{language=C,basicstyle=\small\ttfamily,breaklines=true,
+  columns=fullflexible,keepspaces=true,showstringspaces=false,
+  frame=single,captionpos=t,aboveskip=12pt,belowskip=12pt}
+\addto\captionsrussian{\renewcommand{\lstlistingname}{Листинг}}
+
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\tikzset{box/.style={draw,rounded corners=2pt,align=center,font=\small,
+  minimum height=1cm,text width=4.2cm},arrow/.style={-{Stealth},thick}}
+
+\usepackage[unicode,hidelinks]{hyperref}
+\hypersetup{pdftitle={Статический HTTP-сервер: thread pool + pselect},
+  pdfauthor={Колоколов Г. И.},pdfsubject={Курсовая работа по компьютерным сетям}}
+\urlstyle{same}
+\newcommand{\unnumberedchapter}[1]{\chapter*{#1}\addcontentsline{toc}{chapter}{#1}}
+\newcommand{\code}[1]{\texttt{#1}}
+\renewcommand{\bibname}{СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ}
+\makeatletter
+\renewcommand{\@biblabel}[1]{#1.}
+\makeatother
