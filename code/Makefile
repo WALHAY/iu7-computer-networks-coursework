@@ -1,5 +1,5 @@
 CC ?= cc
-CPPFLAGS += -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 -Isrc
+CPPFLAGS += -Isrc
 CFLAGS ?= -O2 -g
 CFLAGS += -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread
 LDLIBS += -pthread
@@ -8,11 +8,6 @@ SOURCES := $(wildcard src/*.c)
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES))
 TARGET := $(BUILD)/http-server
 UNIT_SOURCES := tests/unit.c src/http.c src/files.c src/log.c
-
-ifeq ($(shell uname -s),Linux)
-SANITIZE_CFLAGS := -fno-pie
-SANITIZE_LDFLAGS := -no-pie
-endif
 
 .PHONY: all test unit integration sanitize clean run
 all: $(TARGET)
@@ -37,7 +32,7 @@ integration: $(TARGET)
 test: unit integration
 
 sanitize:
-	$(MAKE) BUILD=build/sanitize CFLAGS='-O1 -g -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer $(SANITIZE_CFLAGS)' LDFLAGS='-fsanitize=address,undefined $(SANITIZE_LDFLAGS)' test
+	$(MAKE) BUILD=build/sanitize CFLAGS='-O1 -g -std=c17 -Wall -Wextra -Wpedantic -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer' LDFLAGS='-fsanitize=address,undefined' test
 
 run: $(TARGET)
 	./$(TARGET) --root www

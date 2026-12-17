@@ -6,11 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef __APPLE__
 #include <sys/uio.h>
-#else
-#include <sys/sendfile.h>
-#endif
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -122,7 +118,6 @@ static bool write_error(struct connection *connection)
 
 static ssize_t send_file(struct connection *connection, size_t count)
 {
-#ifdef __APPLE__
     off_t sent = (off_t)count;
     int result = sendfile(connection->file_fd, connection->fd,
                           connection->file_offset, &sent, NULL, 0);
@@ -132,10 +127,6 @@ static ssize_t send_file(struct connection *connection, size_t count)
         return (ssize_t)sent;
     }
     return result < 0 ? -1 : 0;
-#else
-    return sendfile(connection->fd, connection->file_fd,
-                    &connection->file_offset, count);
-#endif
 }
 
 bool connection_write(struct connection *connection)
