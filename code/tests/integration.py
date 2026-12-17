@@ -107,7 +107,7 @@ class HTTPTests(unittest.TestCase):
         cls.digest = hashlib.sha256()
         with (cls.root / "large.bin").open("wb") as large:
             for i in range(128):
-                block = bytes([i]) * (1024 * 1024)
+                block = bytes([i]) * 1_000_000
                 large.write(block)
                 cls.digest.update(block)
         cls.server = Server(cls.root)
@@ -154,16 +154,16 @@ class HTTPTests(unittest.TestCase):
                 initial += sock.recv(65536)
             header, body = initial.split(b"\r\n\r\n", 1)
             self.assertTrue(header.startswith(b"HTTP/1.1 200 OK\r\n"))
-            self.assertIn(b"Content-Length: 134217728\r\n", header)
+            self.assertIn(b"Content-Length: 128000000\r\n", header)
             digest.update(body)
             count = len(body)
             while data := sock.recv(65536):
                 digest.update(data)
                 count += len(data)
-        self.assertEqual(count, 128 * 1024 * 1024)
+        self.assertEqual(count, 128_000_000)
         self.assertEqual(digest.digest(), self.digest.digest())
         self.assertRegex(self.server.log.read_text(),
-                         r"status=200 bytes=134217728 duration_ms=\d+ outcome=complete")
+                         r"status=200 bytes=128000000 duration_ms=\d+ outcome=complete")
         fields, _ = self.assert_response("/large.bin", 200, "HEAD")
         self.assertEqual(int(fields["Content-Length"]), count)
 

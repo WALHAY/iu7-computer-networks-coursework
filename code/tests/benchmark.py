@@ -12,7 +12,7 @@ from threading import Barrier
 from time import perf_counter, sleep
 
 SERVER = Path(__file__).resolve().parents[1] / 'build/http-server'
-SIZE = 64 * 1024 * 1024
+SIZE = 64_000_000
 
 
 def download(port, barrier):
