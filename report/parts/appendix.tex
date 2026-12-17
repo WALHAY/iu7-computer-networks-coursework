@@ -1,35 +1,29 @@
 \unnumberedchapter{ПРИЛОЖЕНИЕ А}
-\begin{center}\textbf{Структура проекта}\end{center}
+\begin{center}\textbf{Проверка работы одного потока с медленными клиентами}\end{center}
 
-В листинге~\ref{lst:tree} показано расположение исходных текстов,
-файлов сайта, тестов и расчётно-пояснительной записки.
+Если запустить сервер с четырьмя потоками, быстрый ответ на запрос
+таблицы стилей можно объяснить наличием свободного потока. Поэтому
+в тесте оставлен только один рабочий поток. Ему одновременно приходится
+ожидать продолжения заголовков и передавать большой файл клиенту,
+который перестал читать данные.
+
+В листинге~\ref{lst:slow} показан код из
+\path{code/tests/integration.py}. В списке \code{slow} находятся
+20 сокетов. Каждый клиент передал строку запроса и начало поля
+\code{Host}, оставив значение поля пустым до конца проверки.
+
 \renewcommand{\thelstlisting}{А.1}
-\begin{lstlisting}[language={},caption={Структура проекта},label=lst:tree,basicstyle=\small\ttfamily,lineskip=-2pt]
-.
-|-- Makefile
-|-- README.md
-|-- code
-|   |-- Makefile
-|   |-- src
-|   |   |-- main.c
-|   |   |-- config.c, config.h
-|   |   |-- server.c, server.h
-|   |   |-- connection.c, connection.h
-|   |   |-- http.c, http.h
-|   |   |-- files.c, files.h
-|   |   +-- log.c, log.h
-|   |-- tests
-|   |   |-- unit.c
-|   |   |-- integration.py
-|   |   +-- benchmark.py
-|   +-- www
-|       |-- index.html
-|       +-- style.css
-|-- docs
-+-- report
-    |-- Makefile
-    |-- main.tex
-    |-- preamble.tex
-    +-- parts
-\end{lstlisting}
+\lstinputlisting[language=Python,caption={Проверка обслуживания коротких запросов},
+label=lst:slow,firstline=263,lastline=275,gobble=8,
+basicstyle=\footnotesize\ttfamily,lineskip=-2pt]{../code/tests/integration.py}
+
+На выполнение десяти последовательных запросов \code{/style.css}
+отведено в сумме менее двух секунд. Это меньше пятисекундного тайм-аута
+ожидания заголовков. Если бы поток ждал истечения этого срока, тест
+завершился бы ошибкой. Вторая часть проверки подтверждает, что сервер
+сохранил первые фрагменты запросов и смог разобрать их после получения
+недостающих байтов. Все 20 клиентов получили код 200.
+
+Для повторения проверки из каталога \code{code} после сборки сервера
+следует выполнить команду \code{make integration}.
 \label{report:lastpage}
