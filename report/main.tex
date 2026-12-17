@@ -6,7 +6,11 @@
 \setcounter{page}{2}
 \input{parts/abstract}
 \clearpage
-{\setstretch{1.16}\tableofcontents\clearpage}
+{\small\onehalfspacing
+% Отступ подраздела равен двум знакам шрифта содержания (ГОСТ 7.32, п. 5.4.1).
+\setlength{\cftsecindent}{2\fontcharwd\font`0}
+\tableofcontents\clearpage}
+\input{parts/abbreviations}
 \input{parts/introduction}
 \input{parts/analysis}
 \input{parts/design}

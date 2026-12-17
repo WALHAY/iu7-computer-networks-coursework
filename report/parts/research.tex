@@ -10,7 +10,7 @@
 \begin{table}[htbp]\singlespacing
 \caption{Параметры экспериментального стенда}\label{tab:stand}
 \begin{tabularx}{\linewidth}{|X|X|}\hline
-Параметр & Значение \\ \hline
+\centering\arraybackslash Параметр & \centering\arraybackslash Значение \\ \hline
 Процессор & Apple M1 Pro \\ \hline
 Оперативная память & 16~ГиБ \\ \hline
 Операционная система & macOS 27.2, arm64 \\ \hline
@@ -48,9 +48,14 @@
 \begin{equation}
 V = \frac{n S}{10^6(\max_i b_i-\min_i a_i)},
 \end{equation}
-где $n$ --- число клиентов, $S$ --- объём файла в байтах,
-$a_i$ и $b_i$ --- моменты начала запроса и окончания чтения
-для клиента $i$ в секундах.
+\begin{symbolexplanation}
+где $V$ --- совокупная скорость передачи, МБ/с;
+\par $n$ --- число клиентов;
+\par $S$ --- размер файла, байт;
+\par $10^6$ --- число байтов в одном мегабайте;
+\par $b_i$ --- момент окончания чтения файла клиентом $i$, с;
+\par $a_i$ --- момент начала запроса клиента $i$, с.
+\end{symbolexplanation}
 
 В таблице~\ref{tab:sum} и на рисунке~\ref{fig:sum} приведены медианы
 пяти запусков для каждого значения $n$.
@@ -58,14 +63,14 @@ $a_i$ и $b_i$ --- моменты начала запроса и окончан�
 \begin{table}[htbp]\singlespacing
 \caption{Влияние числа клиентов на общую скорость}\label{tab:sum}
 \begin{tabularx}{\linewidth}{|X|r|r|r|r|r|}\hline
-Число клиентов & 1 & 4 & 8 & 16 & 32 \\ \hline
+\centering\arraybackslash Число клиентов & \multicolumn{1}{c|}{1} & \multicolumn{1}{c|}{4} & \multicolumn{1}{c|}{8} & \multicolumn{1}{c|}{16} & \multicolumn{1}{c|}{32} \\ \hline
 Скорость, МБ/с & 8560,58 & 7317,63 & 6223,29 & 6122,93 & 5771,36 \\ \hline
 \end{tabularx}
 \end{table}
 
 \begin{figure}[htbp]\centering
 \begin{tikzpicture}
-\begin{axis}[ylabel={Скорость, МБ/с},xtick={1,4,8,16,32},ymin=0,ymax=10000]
+\begin{axis}[height=5.8cm,ylabel={Скорость, МБ/с},xtick={1,4,8,16,32},ymin=0,ymax=10000]
 \addplot[black,thick,mark=*] coordinates {(1,8560.58)(4,7317.63)(8,6223.29)(16,6122.93)(32,5771.36)};
 \end{axis}
 \end{tikzpicture}
@@ -80,22 +85,26 @@ $a_i$ и $b_i$ --- моменты начала запроса и окончан�
 \clearpage
 \section{Время загрузки файла одним клиентом}
 
-Для отдельного клиента учитывалось время только его запроса.
-Индивидуальная скорость вычислялась по формуле
+Скорость передачи для каждого клиента вычислялась по формуле
 \begin{equation}
-v_i = \frac{S}{10^6(b_i-a_i)}.
+v_i = \frac{S}{10^6(b_i-a_i)},
 \end{equation}
+\begin{symbolexplanation}
+где $v_i$ --- скорость передачи для клиента $i$, МБ/с;
+\par $S$ --- размер файла, байт;
+\par $10^6$ --- число байтов в одном мегабайте;
+\par $b_i$ --- момент окончания чтения файла клиентом $i$, с;
+\par $a_i$ --- момент начала запроса клиента $i$, с.
+\end{symbolexplanation}
 
-Для каждого уровня параллелизма объединены результаты всех $5n$
-передач. В таблице~\ref{tab:single} указаны крайние значения и медиана.
-Для оценки времени ожидания клиента по медианной скорости
-рассчитано время загрузки файла объёмом 64~МБ. Результаты представлены
-на рисунке~\ref{fig:single}.
+В таблице~\ref{tab:single} приведены результаты $5n$ передач для каждой
+группы из $n$ клиентов. На рисунке~\ref{fig:single} показано время
+загрузки 64~МБ при медианной скорости.
 
 \begin{table}[htbp]\singlespacing
 \caption{Скорость отдельных соединений, МБ/с}\label{tab:single}
 \begin{tabularx}{\linewidth}{|X|r|r|r|}\hline
-Число клиентов & Минимум & Медиана & Максимум \\ \hline
+\centering\arraybackslash Число клиентов & \multicolumn{1}{c|}{Минимум} & \multicolumn{1}{c|}{Медиана} & \multicolumn{1}{c|}{Максимум} \\ \hline
 1 & 7888,25 & 8560,58 & 9221,40 \\ \hline
 4 & 1801,08 & 1859,89 & 2017,01 \\ \hline
 8 & 770,04 & 789,62 & 830,49 \\ \hline
@@ -106,7 +115,7 @@ v_i = \frac{S}{10^6(b_i-a_i)}.
 
 \begin{figure}[htbp]\centering
 \begin{tikzpicture}
-\begin{axis}[ybar,bar width=18pt,symbolic x coords={1,4,8,16,32},
+\begin{axis}[ybar,bar width=18pt,height=5.8cm,symbolic x coords={1,4,8,16,32},
 xtick=data,ymin=0,ymax=420,ylabel={Время загрузки, мс},
 nodes near coords,nodes near coords style={font=\footnotesize,/pgf/number format/use comma},
 enlarge x limits=.14]
@@ -116,10 +125,8 @@ enlarge x limits=.14]
 \caption{Время загрузки файла при медианной скорости}\label{fig:single}
 \end{figure}
 
-При переходе от 16 к 32 клиентам медиана уменьшилась с 393,83
-до 184,13~МБ/с. За тот же переход совокупная скорость снизилась
-лишь на 5,7~\%. Таким образом, близкие значения общей скорости
-могут соответствовать существенно разному времени загрузки файла.
+При росте числа клиентов с 16 до 32 медиана скорости одного клиента
+снизилась с 393,83 до 184,13~МБ/с, а общая скорость --- на 5,7~\%.
 
 \clearpage
 \section{Проверка общего лимита подключений}
@@ -136,7 +143,7 @@ enlarge x limits=.14]
 \begin{table}[htbp]\singlespacing
 \caption{Число начатых ответов при лимите 256}\label{tab:limit}
 \begin{tabularx}{\linewidth}{|X|r|r|r|r|}\hline
-Подключено клиентов & 64 & 128 & 256 & 320 \\ \hline
+\centering\arraybackslash Подключено клиентов & \multicolumn{1}{c|}{64} & \multicolumn{1}{c|}{128} & \multicolumn{1}{c|}{256} & \multicolumn{1}{c|}{320} \\ \hline
 Получено начало ответа & 64 & 128 & 256 & 256 \\ \hline
 Ожидают данных & 0 & 0 & 0 & 64 \\ \hline
 \end{tabularx}

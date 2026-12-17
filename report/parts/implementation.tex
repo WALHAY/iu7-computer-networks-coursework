@@ -15,7 +15,7 @@ Command Line Tools. Сторонние библиотеки серверу не 
 \begin{table}[htbp]\singlespacing
 \caption{Модули сервера}\label{tab:modules}
 \begin{tabularx}{\linewidth}{|P{3cm}|X|}\hline
-Модуль & Назначение \\ \hline
+\centering\arraybackslash Модуль & \centering\arraybackslash Назначение \\ \hline
 main & Запуск программы и закрытие журнала \\ \hline
 config & Разбор аргументов командной строки и проверка диапазонов \\ \hline
 server & Создание пула, приём клиентов и ожидание событий \\ \hline
@@ -64,7 +64,7 @@ lineskip=-2pt]{../code/src/server.c}
 \begin{table}[htbp]\singlespacing
 \caption{Поля записи о соединении}\label{tab:log}
 \begin{tabularx}{\linewidth}{|P{3.5cm}|X|}\hline
-Поле & Содержание \\ \hline
+\centering\arraybackslash Поле & \centering\arraybackslash Содержание \\ \hline
 worker & Номер рабочего потока \\ \hline
 peer & Адрес и порт клиента \\ \hline
 method, target & Метод и цель запроса, для цели выводится до 512 байтов \\ \hline
@@ -91,7 +91,7 @@ outcome & Причина закрытия соединения \\ \hline
 \begin{table}[htbp]\singlespacing
 \caption{Результаты функционального тестирования}\label{tab:tests}
 \begin{tabularx}{\linewidth}{|X|X|}\hline
-Условие & Полученный результат \\ \hline
+\centering\arraybackslash Условие & \centering\arraybackslash Полученный результат \\ \hline
 GET для корня сайта & Код 200, получен документ index.html \\ \hline
 HEAD для существующего файла & Код 200, длина совпала с размером файла, тело отсутствует \\ \hline
 Запрос скрытого файла & Код 403 \\ \hline
