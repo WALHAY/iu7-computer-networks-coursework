@@ -151,10 +151,17 @@
   captionpos=t,aboveskip=12pt,belowskip=12pt}
 \addto\captionsrussian{\renewcommand{\lstlistingname}{Листинг}}
 
-\tikzset{flowstep/.style={draw,align=center,font=\small,text width=7cm,minimum height=10mm},
-  terminal/.style={flowstep,rounded corners=5mm,text width=4cm},
-  question/.style={diamond,draw,aspect=3,align=center,font=\small,inner sep=1pt},
-  pathline/.style={-{Stealth},semithick}}
+% Символы схем по ГОСТ 19.701–90. Размеры заданы для одинаковых блоков.
+\tikzset{
+  flowchart/.style={node distance=8mm,font=\small,line width=.6pt,
+    every node/.style={align=center,inner sep=1mm}},
+  flowstep/.style={draw,minimum width=60mm,minimum height=14mm},
+  terminal/.style={draw,rounded corners=5mm,minimum width=42mm,minimum height=10mm},
+  question/.style={diamond,draw,aspect=3,minimum width=60mm,minimum height=20mm,
+    inner sep=0pt},
+  pathline/.style={-{Stealth[length=2.3mm,width=1.6mm]}},
+  branch/.style={font=\footnotesize,inner sep=1mm}
+}
 \pgfplotsset{compat=1.18,every axis/.append style={width=14cm,height=7cm,
 font=\small,grid=major,grid style={black!15},scaled ticks=false,
 tick label style={/pgf/number format/1000 sep={\,}},xlabel={Число клиентов}}}

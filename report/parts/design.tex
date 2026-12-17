@@ -21,22 +21,26 @@
 каталогу во время поиска файла.
 
 \begin{figure}[htbp]\centering\singlespacing
-\begin{tikzpicture}[node distance=8mm,font=\small]
-\node[terminal] (a) {Начало};
-\node[flowstep,below=of a] (b) {Проверить параметры, открыть\\журнал и настроить сигналы};
-\node[flowstep,below=of b] (c) {Открыть каталог сайта\\и настроить слушающий сокет};
-\node[question,below=of c] (d) {Подготовка успешна?};
-\node[flowstep,below=of d] (e) {Создать рабочие потоки};
-\node[question,below=of e] (f) {Пул создан полностью?};
-\node[flowstep,below=of f] (g) {Дождаться SIGINT или SIGTERM};
-\node[flowstep,below=of g] (h) {Установить признак остановки\\и дождаться завершения потоков};
-\node[flowstep,below=of h] (i) {Закрыть открытые ресурсы};
-\node[terminal,below=of i] (j) {Конец};
-\foreach \x/\y in {a/b,b/c,c/d,e/f,g/h,h/i,i/j}\draw[pathline] (\x)--(\y);
-\draw[pathline] (d)--node[right]{Да}(e);
-\draw[pathline] (f)--node[right]{Да}(g);
-\draw[pathline] (d.east)--node[above]{Нет}++(2,0)|-(i);
-\draw[pathline] (f.west)--node[above]{Нет}++(-2,0)|-(h);
+\begin{tikzpicture}[flowchart]
+\node[terminal] (start) {Начало};
+\node[flowstep,below=of start] (setup) {Проверить параметры, открыть\\журнал и настроить сигналы};
+\node[flowstep,below=of setup] (listen) {Открыть каталог сайта\\и настроить сокет};
+\node[question,below=of listen] (ok) {Успех?};
+\node[flowstep,below=of ok] (spawn) {Создать рабочие потоки};
+\node[question,below=of spawn] (full) {Пул создан полностью?};
+\node[flowstep,below=of full] (wait) {Ждать SIGINT или SIGTERM};
+\node[flowstep,below=10mm of wait] (stop) {Запросить остановку и ждать\\завершения потоков};
+\node[flowstep,below=10mm of stop] (close) {Закрыть открытые ресурсы};
+\node[terminal,below=of close] (end) {Конец};
+\foreach \x/\y in {start/setup,setup/listen,listen/ok,spawn/full,wait/stop,stop/close,close/end}
+  \draw[pathline] (\x.south)--(\y.north);
+\draw[pathline] (ok.south)--node[branch,right]{Да}(spawn.north);
+\draw[pathline] (full.south)--node[branch,right]{Да}(wait.north);
+% Обходные ветви вливаются в поток до входа в блок.
+\coordinate (cleanup) at ([yshift=5mm]close.north);
+\coordinate (join) at ([yshift=5mm]stop.north);
+\draw[pathline] (ok.east)--node[branch,above]{Нет}++(30mm,0)|-(cleanup);
+\draw[pathline] (full.east)--node[branch,above]{Нет}++(15mm,0)|-(join);
 \end{tikzpicture}
 \caption{Создание пула и освобождение общих ресурсов}\label{fig:main}
 \end{figure}
@@ -51,29 +55,30 @@
 Основной цикл показан на рисунке~\ref{fig:worker}.
 
 \begin{figure}[htbp]\centering\singlespacing
-\begin{tikzpicture}[node distance=7mm,font=\small]
-\node[terminal] (a) {Начало};
-\node[question,below=of a] (b) {Остановка?};
-\node[flowstep,below=of b] (c) {Проверить тайм-ауты\\и собрать наборы сокетов};
-\node[flowstep,below=of c] (d) {Вызвать pselect() со временем\\ожидания до одной секунды};
-\node[question,below=of d] (e) {Есть готовые сокеты?};
-\node[flowstep,below=of e] (f) {Обслужить готовые сокеты\\и закрыть завершённые соединения};
-\node[flowstep,below=of f] (g) {Если слушающий сокет готов,\\принять до 16 подключений};
-% Ветка завершения располагается за правой границей основного столбца.
-\coordinate (exitcol) at (c.east |- b.east);
-\node[flowstep,right=12mm of exitcol,text width=3.6cm] (h) {Закрыть сокеты\\и файлы клиентов};
-\node[terminal,text width=2.5cm] (i) at (h.center |- c.center) {Конец};
-\draw[pathline](a)--(b);
-\draw[pathline](b)--node[above]{Да}(h);
-\draw[pathline](h)--(i);
-\draw[pathline](b)--node[right]{Нет}(c);
-\draw[pathline](c)--(d);
-\draw[pathline](d)--(e);
-\draw[pathline](e)--node[right]{Да}(f);
-\draw[pathline](f)--(g);
-\coordinate[left=12mm of c.west] (loopback);
-\draw[pathline](g.south)--++(0,-.5)-|(loopback |- b.west)--(b.west);
-\draw[pathline](e.west)--node[above]{Нет}(loopback |- e.west);
+\begin{tikzpicture}[flowchart,node distance=7mm]
+\node[terminal] (start) {Начало};
+\node[question,below=of start] (stop) {Остановка?};
+\node[flowstep,right=16mm of stop] (close) {Закрыть сокеты и файлы\\клиентов потока};
+\node[terminal,below=of close] (end) {Конец};
+\node[flowstep,below=of stop] (sets) {Проверить тайм-ауты\\и собрать наборы сокетов};
+\node[flowstep,below=of sets] (wait) {Вызвать pselect()\\с тайм-аутом 1~с};
+\node[question,below=of wait] (ready) {Есть события?};
+\node[flowstep,below=of ready] (clients) {Обслужить готовые\\клиентские сокеты};
+\node[question,below=of clients] (listen) {Готов слушающий\\сокет?};
+\node[flowstep,below=of listen] (accept) {Принять до 16 подключений};
+\foreach \x/\y in {start/stop,close/end,sets/wait,wait/ready,clients/listen}
+  \draw[pathline] (\x.south)--(\y.north);
+\draw[pathline] (stop.east)--node[branch,above]{Да}(close.west);
+\draw[pathline] (stop.south)--node[branch,right]{Нет}(sets.north);
+\draw[pathline] (ready.south)--node[branch,right]{Да}(clients.north);
+\draw[pathline] (listen.south)--node[branch,right]{Да}(accept.north);
+% Все три пути возврата сходятся под последним блоком.
+\coordinate (turn) at ([yshift=-8mm]accept.south);
+\coordinate (back) at ([xshift=-12mm]accept.west);
+\draw[pathline] (ready.east)--node[branch,above]{Нет}++(30mm,0)|-([xshift=15mm]turn);
+\draw[pathline] (listen.east)--node[branch,above]{Нет}++(15mm,0)|-(turn);
+\draw[pathline] (accept.south)--(turn)-|(back |- ready.west);
+\draw[pathline] (back |- ready.west)|-(stop.west);
 \end{tikzpicture}
 \caption{Цикл рабочего потока при штатной работе}\label{fig:worker}
 \end{figure}
@@ -105,28 +110,29 @@ EAGAIN и продолжат работу~\cite{accept}. Для этого са�
 указывает на каталог, выполняется поиск файла \code{index.html}.
 При его отсутствии сервер возвращает код 403.
 
+Для GET и HEAD заголовки ответа формируются одинаково. Метод HEAD
+поток учитывает при отправке. Передав заголовки, он завершает
+соединение без отправки файла или текста ошибки.
+
 \clearpage
 \begin{figure}[!ht]\centering\singlespacing
-\begin{tikzpicture}[node distance=6mm,font=\small]
-\node[terminal] (a) {Заголовки получены};
-\node[flowstep,below=of a] (b) {Разобрать строку запроса\\и поля заголовков};
-\node[question,below=of b] (c) {Запрос допустим?};
-\node[flowstep,below=of c,text width=5cm] (d) {Проверить путь\\и открыть ресурс};
-\node[question,below=of d] (e) {Файл доступен?};
-\node[flowstep,below=of e,text width=5cm] (f) {Определить тип и размер\\файла, задать код 200};
-\node[flowstep,right=18mm of e,text width=3.5cm] (g) {Записать код\\и текст ошибки};
-\node[flowstep,below=of f] (h) {Сформировать заголовки ответа};
-\node[question,below=of h] (i) {Метод HEAD?};
-\node[flowstep,below=of i,text width=5cm] (j) {Подготовить к отправке\\файл или текст ошибки};
-\node[terminal,below=of j,text width=5cm] (k) {Ожидание записи};
-\foreach \x/\y in {a/b,b/c,d/e,f/h,h/i,j/k}\draw[pathline](\x)--(\y);
-\draw[pathline](c)--node[right]{Да}(d);
-\draw[pathline](e)--node[right]{Да}(f);
-\draw[pathline](c)-|node[above,pos=.25]{Нет}(g);
-\draw[pathline](e)--node[above]{Нет}(g);
-\draw[pathline](g)|-(h);
-\draw[pathline](i)--node[right]{Нет}(j);
-\draw[pathline](i.east)--node[above]{Да}++(2,0)|-(k);
+\begin{tikzpicture}[flowchart]
+\node[terminal] (start) {Начало};
+\node[flowstep,below=of start] (parse) {Разобрать строку запроса\\и поля заголовков};
+\node[question,below=of parse] (valid) {Запрос допустим?};
+\node[flowstep,below=of valid] (open) {Проверить путь\\и открыть ресурс};
+\node[question,below=of open] (found) {Файл доступен?};
+\node[flowstep,below=of found] (file) {Задать код 200, тип\\и размер файла};
+\node[flowstep,right=18mm of file] (error) {Задать код ошибки, тип\\и длину сообщения};
+\node[flowstep,below=12mm of file] (header) {Сформировать заголовки\\ответа};
+\node[terminal,below=of header] (end) {Конец};
+\foreach \x/\y in {start/parse,parse/valid,open/found,file/header,header/end}
+  \draw[pathline] (\x.south)--(\y.north);
+\draw[pathline] (valid.south)--node[branch,right]{Да}(open.north);
+\draw[pathline] (found.south)--node[branch,right]{Да}(file.north);
+\draw[pathline] (valid.east)--node[branch,above]{Нет}(error.north |- valid.east)--(error.north);
+\draw[pathline] (found.east)--node[branch,above]{Нет}(error.north |- found.east);
+\draw[pathline] (error.south)|-([yshift=6mm]header.north);
 \end{tikzpicture}
 \caption{Подготовка ответа на HTTP-запрос}\label{fig:http}
 \end{figure}
