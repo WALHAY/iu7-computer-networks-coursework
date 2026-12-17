@@ -2,7 +2,7 @@
 
 **Начни с [main.c](../code/src/main.c#L7), затем открой [server_run](../code/src/server.c#L212) и [worker_run](../code/src/server.c#L135).** Это три разных масштаба работы программы. Первый отвечает за весь запуск, второй за время жизни пула, третий за то, что один поток делает много раз в секунду под нагрузкой.
 
-Гид относится к версии сервера для macOS в ветке `master`. Ссылки у функций ведут к первой строке их определения в `code/src`. В ветке с комментариями номера строк отличаются, там удобнее искать по имени функции.
+Гид относится к версии сервера для macOS в ветке `master`. Под заголовком каждой функции приведён её полный код, а ниже — разбор. Ссылки у функций ведут к первой строке их определения в `code/src`. В ветке с комментариями номера строк отличаются, там удобнее искать по имени функции.
 
 ## Маршрут чтения
 
@@ -82,6 +82,25 @@ main
 
 ### [main()](../code/src/main.c#L7)
 
+```c
+int main(int argc, char **argv)
+{
+    struct config config;
+    if (config_parse(&config, argc, argv) < 0) return 1;
+    if (config.help) {
+        config_usage(argv[0]);
+        return 0;
+    }
+    if (log_open(config.log_path) < 0) {
+        fprintf(stderr, "Cannot open log '%s' as a regular file\n", config.log_path);
+        return 1;
+    }
+    int result = server_run(&config);
+    log_close();
+    return result;
+}
+```
+
 Выполнение твоего кода начинается здесь. `argc` хранит количество аргументов, `argv` — массив строк. При запуске `./code/build/http-server --threads 1` в `argv[0]` лежит путь к программе, в `argv[1]` — `--threads`, в `argv[2]` — строка `1`.
 
 1. `config_parse(&config, argc, argv)` заполняет настройки. При ошибке программа возвращает 1.
@@ -96,6 +115,31 @@ main
 ## 2. config.h — какие настройки видит сервер
 
 Открой [config.h](../code/src/config.h). Заголовочный файл описывает структуру и объявляет функции, а их код находится в [config.c](#cli). Строки `#ifndef`, `#define` и `#endif` защищают заголовок от повторного включения при компиляции одного файла.
+
+```c
+#ifndef CONFIG_H
+#define CONFIG_H
+
+#include <stdbool.h>
+
+#define CONFIG_MAX_THREADS 64u
+
+struct config {
+    const char *address;
+    const char *root;
+    const char *log_path;
+    unsigned port;
+    unsigned threads;
+    unsigned max_connections;
+    unsigned timeout;
+    bool help;
+};
+
+int config_parse(struct config *config, int argc, char **argv);
+void config_usage(const char *program);
+
+#endif
+```
 
 | Поле `struct config` | По умолчанию | Где используется |
 |---|---|---|
@@ -114,13 +158,103 @@ main
 <a id="pool"></a>
 ## 3. server.c — как устроен пул потоков
 
-[server.h](../code/src/server.h) открывает остальной программе одну функцию — `server_run`. Открой [server.c](../code/src/server.c) и сначала посмотри на две структуры в начале файла.
+[server.h](../code/src/server.h) открывает остальной программе одну функцию — `server_run`.
+
+```c
+#ifndef SERVER_H
+#define SERVER_H
+
+#include "config.h"
+
+int server_run(const struct config *config);
+
+#endif
+```
+
+Внутри [server.c](../code/src/server.c) определены две структуры для управления потоками.
+
+```c
+struct server {
+    const struct config *config;
+    int listener;
+    int root_fd;
+    atomic_bool stop;
+    atomic_bool failed;
+    atomic_uint active;
+};
+
+struct worker {
+    struct server *server;
+    unsigned id;
+};
+```
 
 - `struct server` существует в одном экземпляре. Все потоки видят общие настройки, слушающий сокет `listener`, каталог `root_fd`, признаки `stop` и `failed`, счётчик `active`.
 - `struct worker` создаётся для каждого рабочего потока. В ней его номер `id` и ссылка на общий сервер.
 - Массив `clients` объявлен **внутри** `worker_run`. У каждого вызова функции собственная таблица. Потоки одного процесса видят общие дескрипторы, но по логике программы с конкретным клиентом работает только тот, кто его принял.
 
 ### [server_run()](../code/src/server.c#L212)
+
+```c
+int server_run(const struct config *config)
+{
+    sigset_t signals;
+    if (setup_signals(&signals) < 0) return 1;
+
+    struct server server = {.config = config, .listener = -1, .root_fd = -1};
+    atomic_init(&server.stop, false);
+    atomic_init(&server.failed, false);
+    atomic_init(&server.active, 0);
+    server.root_fd = open(config->root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (server.root_fd < 0) {
+        int error = errno;
+        log_event("ERROR", "cannot open root=%s: %s", config->root, strerror(error));
+        fprintf(stderr, "Cannot open root '%s': %s\n", config->root, strerror(error));
+        return 1;
+    }
+    server.listener = listen_socket(config);
+    if (server.listener < 0) {
+        int error = errno;
+        log_event("ERROR", "cannot listen: %s", strerror(error));
+        fprintf(stderr, "Cannot listen: %s\n", strerror(error));
+        close(server.root_fd);
+        return 1;
+    }
+    pthread_t threads[CONFIG_MAX_THREADS];
+    struct worker workers[CONFIG_MAX_THREADS];
+    unsigned started = 0;
+    for (; started < config->threads; ++started) {
+        workers[started] = (struct worker){.server = &server, .id = started};
+        int error = pthread_create(&threads[started], NULL, worker_run, &workers[started]);
+        if (error) {
+            log_event("ERROR", "pthread_create: %s", strerror(error));
+            fprintf(stderr, "Cannot create worker: %s\n", strerror(error));
+            atomic_store(&server.failed, true);
+            atomic_store(&server.stop, true);
+            break;
+        }
+    }
+    if (started == config->threads) {
+        log_event("INFO", "listening address=%s port=%u threads=%u limit=%u "
+                  "timeout=%u root=%s FD_SETSIZE=%d", config->address, config->port,
+                  config->threads, config->max_connections, config->timeout,
+                  config->root, FD_SETSIZE);
+        printf("Listening on http://%s:%u/ (%u workers)\n",
+               config->address, config->port, config->threads);
+        fflush(stdout);
+        int caught = 0;
+        int error = sigwait(&signals, &caught);
+        if (error) atomic_store(&server.failed, true);
+        log_event("INFO", "shutdown signal=%d", caught);
+        atomic_store(&server.stop, true);
+    }
+    for (unsigned i = 0; i < started; ++i) pthread_join(threads[i], NULL);
+    close(server.listener);
+    close(server.root_fd);
+    log_event("INFO", "server stopped active=%u", atomic_load(&server.active));
+    return atomic_load(&server.failed) ? 1 : 0;
+}
+```
 
 Эту функцию вызывает `main`. На входе указатель на настройки, на выходе код завершения 0 или 1. Прочитай функцию снизу файла до перехода к её помощникам.
 
@@ -148,11 +282,62 @@ pthread_create(&threads[started], NULL, worker_run, &workers[started]);
 
 ### [setup_signals()](../code/src/server.c#L193)
 
+```c
+static int setup_signals(sigset_t *signals)
+{
+    sigemptyset(signals);
+    sigaddset(signals, SIGINT);
+    sigaddset(signals, SIGTERM);
+    int error = pthread_sigmask(SIG_BLOCK, signals, NULL);
+    if (error) {
+        fprintf(stderr, "Cannot block signals: %s\n", strerror(error));
+        return -1;
+    }
+    struct sigaction ignore = {.sa_handler = SIG_IGN};
+    sigemptyset(&ignore.sa_mask);
+    if (sigaction(SIGPIPE, &ignore, NULL) < 0) {
+        perror("sigaction");
+        return -1;
+    }
+    return 0;
+}
+```
+
 Получает адрес набора сигналов. Сначала `sigemptyset` очищает набор, затем `sigaddset` добавляет `SIGINT` (Ctrl+C) и `SIGTERM` (просьба завершиться). `pthread_sigmask(SIG_BLOCK, signals, NULL)` блокирует их доставку обычным способом. Будущие потоки унаследуют эту маску. Главный поток сможет сам получить сигнал через `sigwait`.
 
 Ещё одна ситуация — клиент закрыл сокет, когда сервер пишет ответ. `sigaction` устанавливает для `SIGPIPE` действие `SIG_IGN`. Тогда сервер может обработать ошибку записи у конкретного клиента и продолжить работу с остальными. Результат настройки — 0 или `-1`.
 
 ### [listen_socket()](../code/src/server.c#L47)
+
+```c
+static int listen_socket(const struct config *config)
+{
+    struct sockaddr_in address = {.sin_family = AF_INET,
+                                  .sin_port = htons((uint16_t)config->port)};
+    if (inet_pton(AF_INET, config->address, &address.sin_addr) != 1) {
+        fprintf(stderr, "Invalid IPv4 bind address: %s\n", config->address);
+        errno = EINVAL;
+        return -1;
+    }
+    int fd = prepare_socket(socket(AF_INET, SOCK_STREAM, 0));
+    if (fd < 0) return -1;
+    if (fd >= FD_SETSIZE) {
+        close(fd);
+        errno = EMFILE;
+        return -1;
+    }
+    int enabled = 1;
+    if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &enabled, sizeof(enabled)) < 0 ||
+        bind(fd, (struct sockaddr *)&address, sizeof(address)) < 0 ||
+        listen(fd, 512) < 0) {
+        int error = errno;
+        close(fd);
+        errno = error;
+        return -1;
+    }
+    return fd;
+}
+```
 
 Эту функцию вызывает `server_run`. Задача — получить сокет, на котором ОС принимает входящие подключения. Возвращает его номер либо `-1`.
 
@@ -172,6 +357,24 @@ pthread_create(&threads[started], NULL, worker_run, &workers[started]);
 
 ### [prepare_socket()](../code/src/server.c#L31)
 
+```c
+static int prepare_socket(int fd)
+{
+    if (fd < 0) return -1;
+    int status = fcntl(fd, F_GETFL);
+    int flags = fcntl(fd, F_GETFD);
+    if (status < 0 || flags < 0 ||
+        fcntl(fd, F_SETFL, status | O_NONBLOCK) < 0 ||
+        fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
+        int error = errno;
+        close(fd);
+        errno = error;
+        return -1;
+    }
+    return fd;
+}
+```
+
 Применяется и к слушающему сокету после `socket`, и к клиентскому после `accept`. `fcntl` читает либо меняет параметры открытого объекта.
 
 - `F_GETFL` читает режим ввода-вывода. `F_SETFL` записывает его с добавленным `O_NONBLOCK`. Теперь, если для чтения пока нет данных, функция может сразу вернуть `-1` с `errno == EAGAIN`.
@@ -180,6 +383,66 @@ pthread_create(&threads[started], NULL, worker_run, &workers[started]);
 Выражение `status | O_NONBLOCK` включает нужный бит, сохраняя прежние флаги. При успехе возвращается тот же `fd`. При ошибке настройки функция сохраняет `errno`, закрывает сокет и восстанавливает причину ошибки. При уже отрицательном `fd` сразу возвращает `-1`.
 
 ### [worker_run()](../code/src/server.c#L135)
+
+```c
+static void *worker_run(void *argument)
+{
+    struct worker *worker = argument;
+    struct server *server = worker->server;
+    struct connection *clients[FD_SETSIZE] = {0};
+    uint64_t retry_after = 0;
+    log_event("INFO", "worker=%u started", worker->id);
+    while (!atomic_load(&server->stop)) {
+        fd_set readers, writers;
+        FD_ZERO(&readers);
+        FD_ZERO(&writers);
+        int maximum = -1;
+        uint64_t now = monotonic_ms();
+        for (int fd = 0; fd < FD_SETSIZE; ++fd) {
+            if (!clients[fd]) continue;
+            if (!connection_check_timeout(clients[fd], now, server->config->timeout)) {
+                drop(server, &clients[fd]);
+                continue;
+            }
+            FD_SET(fd, clients[fd]->writing ? &writers : &readers);
+            maximum = fd;
+        }
+        if (now >= retry_after && atomic_load(&server->active) <
+                                  server->config->max_connections) {
+            FD_SET(server->listener, &readers);
+            if (server->listener > maximum) maximum = server->listener;
+        }
+        struct timespec timeout = {.tv_sec = 1};
+        int ready = pselect(maximum + 1, &readers, &writers, NULL, &timeout, NULL);
+        if (ready < 0) {
+            if (errno == EINTR) continue;
+            log_event("ERROR", "worker=%u pselect: %s", worker->id, strerror(errno));
+            atomic_store(&server->failed, true);
+            atomic_store(&server->stop, true);
+            kill(getpid(), SIGTERM); /* Wake the main thread in sigwait(). */
+            break;
+        }
+        if (!ready) continue;
+        for (int fd = 0; fd <= maximum; ++fd) {
+            if (!clients[fd]) continue;
+            bool alive = true;
+            if (FD_ISSET(fd, &readers)) alive = connection_read(clients[fd], server->root_fd);
+            else if (FD_ISSET(fd, &writers)) alive = connection_write(clients[fd]);
+            if (!alive) drop(server, &clients[fd]);
+        }
+        if (FD_ISSET(server->listener, &readers))
+            accept_clients(worker, clients, &retry_after);
+    }
+    for (int fd = 0; fd < FD_SETSIZE; ++fd) {
+        if (clients[fd]) {
+            clients[fd]->outcome = "shutdown";
+            drop(server, &clients[fd]);
+        }
+    }
+    log_event("INFO", "worker=%u stopped", worker->id);
+    return NULL;
+}
+```
 
 **Здесь реализован вариант «пул потоков + pselect()».** Каждый рабочий поток выполняет эту функцию с момента запуска до остановки. Из `void *argument` он получает адрес своей `struct worker`. В конце возвращает `NULL`.
 
@@ -221,6 +484,51 @@ int ready = pselect(maximum + 1, &readers, &writers, NULL, &timeout, NULL);
 
 ### [accept_clients()](../code/src/server.c#L92)
 
+```c
+static void accept_clients(struct worker *worker, struct connection **clients,
+                           uint64_t *retry_after)
+{
+    struct server *server = worker->server;
+    /* A burst of new clients must not starve existing transfers. */
+    for (unsigned i = 0; i < 16 && !atomic_load(&server->stop); ++i) {
+        if (!reserve(server)) break;
+        struct sockaddr_in address;
+        socklen_t size = sizeof(address);
+        int fd = prepare_socket(accept(server->listener, (struct sockaddr *)&address, &size));
+        if (fd < 0) {
+            int error = errno;
+            atomic_fetch_sub(&server->active, 1);
+            if (error != EAGAIN && error != EWOULDBLOCK && error != EINTR &&
+                error != ECONNABORTED) {
+                log_event("WARN", "worker=%u accept: %s", worker->id, strerror(error));
+                *retry_after = monotonic_ms() + 1000;
+            }
+            break;
+        }
+        if (fd >= FD_SETSIZE) {
+            close(fd);
+            atomic_fetch_sub(&server->active, 1);
+            log_event("WARN", "worker=%u socket exceeds FD_SETSIZE=%d",
+                      worker->id, FD_SETSIZE);
+            *retry_after = monotonic_ms() + 1000;
+            break;
+        }
+        char ip[INET_ADDRSTRLEN];
+        inet_ntop(AF_INET, &address.sin_addr, ip, sizeof(ip));
+        char peer[64];
+        snprintf(peer, sizeof(peer), "%s:%u", ip, ntohs(address.sin_port));
+        clients[fd] = connection_create(fd, worker->id, peer);
+        if (!clients[fd]) {
+            close(fd);
+            atomic_fetch_sub(&server->active, 1);
+            log_event("ERROR", "worker=%u connection allocation failed", worker->id);
+            *retry_after = monotonic_ms() + 1000;
+            break;
+        }
+    }
+}
+```
+
 `worker_run` передаёт данные потока, таблицу клиентов и адрес `retry_after`. Функция возвращает `void`. Результат виден в новых ячейках таблицы или во времени следующей попытки.
 
 1. Сначала `reserve` занимает место. За проход выполняется максимум 16 попыток, чтобы поток вернулся к текущим клиентам.
@@ -231,6 +539,17 @@ int ready = pselect(maximum + 1, &readers, &writers, NULL, &timeout, NULL);
 Если два потока увидели одно подключение, один успевает забрать его первым. У второго `accept` может вернуть `EAGAIN`. Благодаря неблокирующему режиму второй поток сразу вернётся к своим клиентам. При неудаче резерв снимается. После серьёзной ошибки, например нехватки памяти, приём в этом потоке откладывается на секунду.
 
 ### [reserve()](../code/src/server.c#L83)
+
+```c
+static bool reserve(struct server *server)
+{
+    unsigned count = atomic_load(&server->active);
+    while (count < server->config->max_connections) {
+        if (atomic_compare_exchange_weak(&server->active, &count, count + 1)) return true;
+    }
+    return false;
+}
+```
 
 На входе общий сервер. На выходе `true`, если одно место занято успешно, или `false`, если лимит исчерпан. Счётчик `active` включает и места, зарезервированные до `accept`.
 
@@ -244,6 +563,15 @@ atomic_compare_exchange_weak(&server->active, &count, count + 1)
 
 ### [drop()](../code/src/server.c#L75)
 
+```c
+static void drop(struct server *server, struct connection **slot)
+{
+    connection_destroy(*slot);
+    *slot = NULL;
+    atomic_fetch_sub(&server->active, 1);
+}
+```
+
 `worker_run` вызывает `drop(server, &clients[fd])`. Передаётся адрес ячейки, поэтому параметр имеет тип `struct connection **`. Один уровень указателя нужен для самого объекта, второй позволяет изменить ячейку в таблице.
 
 Функция вызывает `connection_destroy(*slot)`, записывает `NULL` в освободившуюся ячейку и атомарно уменьшает `active`. Она ничего не возвращает. Когда ОС повторно выдаст тот же номер сокета, в ячейке уже не будет адреса старого клиента.
@@ -255,7 +583,52 @@ atomic_compare_exchange_weak(&server->active, &count, count + 1)
 
 ## 4. connection.h — что остаётся между двумя вызовами pselect
 
-Открой [определение struct connection](../code/src/connection.h). Представь, что функция чтения уже вернулась, а клиент успел прислать только `GET /sty`. Локальные переменные функции исчезли. Но объект `connection` выделен отдельно в памяти, и у потока в таблице по номеру сокета остался указатель на него. Именно там лежат первые восемь байтов.
+В [connection.h](../code/src/connection.h) описано состояние одного клиента. Представь, что функция чтения уже вернулась, а клиент успел прислать только `GET /sty`. Локальные переменные функции исчезли. Но объект `connection` выделен отдельно в памяти, и у потока в таблице по номеру сокета остался указатель на него. Именно там лежат первые восемь байтов.
+
+```c
+#ifndef CONNECTION_H
+#define CONNECTION_H
+
+#include "http.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <sys/types.h>
+
+struct connection {
+    int fd;
+    int file_fd;
+    unsigned worker;
+    char peer[64];
+    bool writing;
+    int status;
+    const char *outcome;
+    uint64_t started;
+    uint64_t progress;
+    unsigned long long bytes_sent;
+    char input[HTTP_HEADER_LIMIT + 1];
+    size_t input_size;
+    struct http_request request;
+    char header[1024];
+    size_t header_size;
+    size_t header_sent;
+    char error_body[96];
+    size_t error_size;
+    size_t error_sent;
+    off_t file_size;
+    off_t file_offset;
+};
+
+uint64_t monotonic_ms(void);
+struct connection *connection_create(int fd, unsigned worker, const char *peer);
+void connection_destroy(struct connection *connection);
+bool connection_read(struct connection *connection, int root_fd);
+bool connection_write(struct connection *connection);
+bool connection_check_timeout(struct connection *connection, uint64_t now,
+                              unsigned timeout_seconds);
+
+#endif
+```
 
 | Поля | Что запомнил поток |
 |---|---|
@@ -279,7 +652,26 @@ atomic_compare_exchange_weak(&server->active, &count, count + 1)
 
 В [connection.c](../code/src/connection.c) начни с `connection_read` и `connection_write`. Для обеих функций и для проверки тайм-аута **`true` означает «оставь клиента в таблице», `false` означает «вызывай drop»**. Чтобы отличить успех от обрыва, смотри `outcome`.
 
+```c
+#define WRITE_BUDGET (256 * 1024)
+```
+
 ### [connection_create()](../code/src/connection.c#L23)
+
+```c
+struct connection *connection_create(int fd, unsigned worker, const char *peer)
+{
+    struct connection *connection = calloc(1, sizeof(*connection));
+    if (!connection) return NULL;
+    connection->fd = fd;
+    connection->file_fd = -1;
+    connection->worker = worker;
+    connection->outcome = "closed";
+    connection->started = connection->progress = monotonic_ms();
+    snprintf(connection->peer, sizeof(connection->peer), "%s", peer);
+    return connection;
+}
+```
 
 `accept_clients` передаёт новый сокет, номер потока и строку с адресом клиента. `calloc(1, sizeof(*connection))` выделяет память под одну структуру и заполняет её нулями. Поэтому чтение начинается с пустого буфера, `writing` равно `false`, все счётчики равны нулю.
 
@@ -287,11 +679,60 @@ atomic_compare_exchange_weak(&server->active, &count, count + 1)
 
 ### [monotonic_ms()](../code/src/connection.c#L16)
 
+```c
+uint64_t monotonic_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
+}
+```
+
 Нужна при создании клиента, чтении, записи, проверке времени и записи результата в журнал. `clock_gettime(CLOCK_MONOTONIC, &now)` просит ОС записать показания монотонных часов в структуру `now`. Перевод системных часов вручную не сдвигает этот отсчёт.
 
 Функция возвращает `секунды × 1000 + наносекунды / 1 000 000`. Если при создании получили 12500, а сейчас 14200, прошло 1700 мс. Начальная точка отсчёта для этого вычисления не важна.
 
 ### [connection_read()](../code/src/connection.c#L74)
+
+```c
+bool connection_read(struct connection *connection, int root_fd)
+{
+    ssize_t received = recv(connection->fd, connection->input + connection->input_size,
+                            HTTP_HEADER_LIMIT - connection->input_size, 0);
+    if (received < 0) {
+        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return true;
+        connection->outcome = "read_error";
+        return false;
+    }
+    if (received == 0) {
+        connection->outcome = "peer_closed";
+        return false;
+    }
+    connection->progress = monotonic_ms();
+    connection->input_size += (size_t)received;
+    connection->input[connection->input_size] = '\0';
+    /* Also suppress bodies for HEAD errors detected before full parsing. */
+    connection->request.head = connection->input_size >= 5 &&
+                               !memcmp(connection->input, "HEAD ", 5);
+    char *end = strstr(connection->input, "\r\n\r\n");
+    size_t size = end ? (size_t)(end - connection->input) + 4 : connection->input_size;
+    if (memchr(connection->input, '\0', size)) return prepare(connection, 400, NULL, 0);
+    if (!end) {
+        if (connection->input_size == HTTP_HEADER_LIMIT)
+            return prepare(connection, 431, NULL, 0);
+        return true;
+    }
+    connection->input[size] = '\0';
+    int status = http_parse(connection->input, &connection->request);
+    if (status != 200) return prepare(connection, status, NULL, 0);
+    struct static_file file;
+    status = files_open(root_fd, connection->request.target, &file);
+    if (status != 200) return prepare(connection, status, NULL, 0);
+    connection->file_fd = file.fd;
+    connection->file_size = file.size;
+    return prepare(connection, 200, file.type, file.size);
+}
+```
 
 `worker_run` передаёт соединение и открытый корневой каталог. За один вызов выполняется один `recv`. ОС копирует доступные байты из сокета в память программы. TCP передаёт поток байтов, поэтому граница одного `recv` может попасть даже в середину слова.
 
@@ -324,11 +765,83 @@ GET /style.css HTTP/1.1\r\nHost: localhost\r\n\r\n
 
 ### [prepare()](../code/src/connection.c#L50)
 
+```c
+static bool prepare(struct connection *connection, int status,
+                    const char *type, off_t size)
+{
+    connection->status = status;
+    connection->writing = true;
+    connection->progress = monotonic_ms();
+    unsigned long long length = (unsigned long long)size;
+    if (status != 200) {
+        int count = snprintf(connection->error_body, sizeof(connection->error_body),
+                             "%d %s\n", status, http_reason(status));
+        connection->error_size = (size_t)count;
+        length = connection->error_size;
+        type = "text/plain; charset=utf-8";
+    }
+    int count = http_response(connection->header, sizeof(connection->header),
+                              status, type, length);
+    if (count < 0) {
+        connection->outcome = "header_error";
+        return false;
+    }
+    connection->header_size = (size_t)count;
+    return true;
+}
+```
+
 Сюда приходят из чтения запроса или проверки тайм-аута. Функция запоминает статус, переключает `writing` в `true` и обновляет `progress`. Для 200 длина тела равна размеру файла. Для ошибки в `error_body` записывается, например, `404 Not Found\n`. Это 14 байтов вместе с переводом строки, поэтому в заголовок попадёт `Content-Length: 14`.
 
 `http_response` заполняет `header`. Если строка не поместилась, получаем `header_error` и `false`. Иначе запоминаем длину и возвращаем `true`. Пока в сеть не ушло ни одного байта. При следующей сборке наборов `worker_run` увидит `writing` и начнёт следить за готовностью сокета к записи.
 
 ### [connection_write()](../code/src/connection.c#L132)
+
+```c
+bool connection_write(struct connection *connection)
+{
+    size_t budget = WRITE_BUDGET;
+    while (budget) {
+        ssize_t sent;
+        if (connection->header_sent < connection->header_size) {
+            sent = send(connection->fd, connection->header + connection->header_sent,
+                        connection->header_size - connection->header_sent, 0);
+            if (sent < 0) return write_error(connection);
+            connection->header_sent += (size_t)sent;
+        } else if (connection->request.head) {
+            connection->outcome = "complete";
+            return false;
+        } else if (connection->file_fd >= 0 &&
+                   connection->file_offset < connection->file_size) {
+            off_t remaining = connection->file_size - connection->file_offset;
+            size_t count = remaining > (off_t)budget ? budget : (size_t)remaining;
+            sent = send_file(connection, count);
+            if (sent < 0) return write_error(connection);
+            if (sent == 0) {
+                connection->outcome = "file_truncated";
+                return false;
+            }
+            connection->bytes_sent += (unsigned long long)sent;
+        } else if (connection->error_sent < connection->error_size) {
+            sent = send(connection->fd, connection->error_body + connection->error_sent,
+                        connection->error_size - connection->error_sent, 0);
+            if (sent < 0) return write_error(connection);
+            connection->error_sent += (size_t)sent;
+            connection->bytes_sent += (unsigned long long)sent;
+        } else {
+            connection->outcome = "complete";
+            return false;
+        }
+        if (sent == 0) {
+            connection->outcome = "write_error";
+            return false;
+        }
+        budget -= (size_t)sent;
+        connection->progress = monotonic_ms();
+    }
+    return true;
+}
+```
 
 Поток вызывает функцию, когда сокет готов принять данные. Готовность не гарантирует, что весь ответ поместится сразу. Внутри работает цикл с лимитом `WRITE_BUDGET` в 256 КиБ (262144 байта) на один вызов. В лимит входит и заголовок. Так большой файл отдаётся частями, а поток регулярно возвращается к остальным клиентам.
 
@@ -346,6 +859,21 @@ GET /style.css HTTP/1.1\r\nHost: localhost\r\n\r\n
 
 ### [send_file()](../code/src/connection.c#L119)
 
+```c
+static ssize_t send_file(struct connection *connection, size_t count)
+{
+    off_t sent = (off_t)count;
+    int result = sendfile(connection->file_fd, connection->fd,
+                          connection->file_offset, &sent, NULL, 0);
+    /* macOS может передать часть данных даже при EAGAIN или EINTR. */
+    if (sent > 0) {
+        connection->file_offset += sent;
+        return (ssize_t)sent;
+    }
+    return result < 0 ? -1 : 0;
+}
+```
+
 Помощник `connection_write` принимает соединение и максимальное число байтов. В macOS вызов выглядит так.
 
 ```c
@@ -359,9 +887,33 @@ sendfile(connection->file_fd, connection->fd,
 
 ### [write_error()](../code/src/connection.c#L112)
 
+```c
+static bool write_error(struct connection *connection)
+{
+    if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return true;
+    connection->outcome = "write_error";
+    return false;
+}
+```
+
 `connection_write` вызывает этот помощник сразу после отрицательного результата передачи. Он читает `errno`. При `EAGAIN`, `EWOULDBLOCK` и `EINTR` возвращает `true`, чтобы попробовать позже. В остальных случаях записывает `write_error` и возвращает `false`. Например, получатель мог уже закрыть соединение.
 
 ### [connection_check_timeout()](../code/src/connection.c#L176)
+
+```c
+bool connection_check_timeout(struct connection *connection, uint64_t now,
+                              unsigned timeout_seconds)
+{
+    uint64_t limit = (uint64_t)timeout_seconds * 1000;
+    if (!connection->writing && now - connection->started >= limit)
+        return prepare(connection, 408, NULL, 0);
+    if (connection->writing && now - connection->progress >= limit) {
+        connection->outcome = "write_timeout";
+        return false;
+    }
+    return true;
+}
+```
 
 `worker_run` передаёт клиента, текущее время в миллисекундах и лимит в секундах. Функция умножает лимит на 1000. Дальше важно, от какой точки считать.
 
@@ -371,6 +923,22 @@ sendfile(connection->file_fd, connection->fd,
 Если время есть, функция возвращает `true`.
 
 ### [connection_destroy()](../code/src/connection.c#L36)
+
+```c
+void connection_destroy(struct connection *connection)
+{
+    log_event("INFO", "worker=%u peer=%s method=%s target=%.512s status=%d "
+              "bytes=%llu duration_ms=%llu outcome=%s", connection->worker,
+              connection->peer, connection->request.method,
+              connection->request.target, connection->status,
+              connection->bytes_sent,
+              (unsigned long long)(monotonic_ms() - connection->started),
+              connection->outcome);
+    if (connection->file_fd >= 0) close(connection->file_fd);
+    close(connection->fd);
+    free(connection);
+}
+```
 
 `drop` передаёт сюда объект клиента. Сначала функция пишет в журнал метод, путь (до 512 байтов благодаря формату `%.512s`), статус, объём тела, длительность и причину завершения. Затем закрывает файл, если он открыт, закрывает сокет и освобождает память через `free`. Возвращаемого значения нет. После `free` читать поля этого объекта уже нельзя.
 
@@ -382,7 +950,68 @@ sendfile(connection->file_fd, connection->fd,
 
 В [http.h](../code/src/http.h) описана структура `http_request`. Из всего запроса остаются три поля — `method` (32 байта), `target` (4096 байтов) и `head` (логический признак). Последний байт каждой строки нужен для `'\0'`. Общий предел для входных заголовков вместе со стартовой строкой равен 8192 байтам.
 
+```c
+#ifndef HTTP_H
+#define HTTP_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#define HTTP_HEADER_LIMIT 8192
+#define HTTP_TARGET_LIMIT 4096
+
+struct http_request {
+    bool head;
+    char method[32];
+    char target[HTTP_TARGET_LIMIT];
+};
+
+/* Mutates a complete, NUL-terminated header. Returns 200 or an error status. */
+int http_parse(char *header, struct http_request *request);
+const char *http_reason(int status);
+int http_response(char *buffer, size_t capacity, int status,
+                  const char *type, unsigned long long length);
+
+#endif
+```
+
 ### [http_parse()](../code/src/http.c#L64)
+
+```c
+int http_parse(char *header, struct http_request *request)
+{
+    memset(request, 0, sizeof(*request));
+    char *line_end = strstr(header, "\r\n");
+    if (!line_end) return 400;
+    *line_end = '\0';
+    char *target = strchr(header, ' ');
+    if (!target) return 400;
+    *target++ = '\0';
+    request->head = strcmp(header, "HEAD") == 0;
+    if (!*header) return 400;
+    for (const unsigned char *p = (unsigned char *)header; *p; ++p) {
+        if (!token(*p)) return 400;
+    }
+    snprintf(request->method, sizeof(request->method), "%s", header);
+    bool supported = !strcmp(header, "GET") || request->head;
+    char *version = strchr(target, ' ');
+    if (!version) return 400;
+    *version++ = '\0';
+    if (!*target) return 400;
+    if (strlen(target) >= sizeof(request->target)) return 414;
+    for (const unsigned char *p = (unsigned char *)target; *p; ++p) {
+        if (*p <= 32 || *p == 127) return 400;
+    }
+    strcpy(request->target, target);
+    bool http11 = !strcmp(version, "HTTP/1.1");
+    if (!http11 && strcmp(version, "HTTP/1.0")) return 400;
+
+    int status = parse_headers(line_end + 2, http11, supported);
+    if (status != 200) return status;
+    if (target[0] != '/') return 400;
+    return 200;
+}
+```
 
 `connection_read` передаёт изменяемый буфер и адрес структуры, куда надо положить результат. `memset` обнуляет структуру. Затем функция находит первый конец строки и два пробела. Посмотри, как меняется память на примере первой строки.
 
@@ -401,9 +1030,69 @@ sendfile(connection->file_fd, connection->fd,
 
 ### [token()](../code/src/http.c#L8)
 
+```c
+static bool token(unsigned char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || (c && strchr("!#$%&'*+-.^_`|~", c));
+}
+```
+
 `http_parse` и `parse_headers` передают по одному байту. Функция возвращает `true` для латинских букв, цифр и разрешённых специальных символов. Например, дефис в `Content-Type` допустим, а пробел внутри имени заголовка даст `false`. Проверка `c &&` нужна, потому что `strchr` нашёл бы нулевой байт в конце строки разрешённых символов.
 
 ### [parse_headers()](../code/src/http.c#L14)
+
+```c
+static int parse_headers(char *line, bool http11, bool supported)
+{
+    bool host = false, content_length = false, transfer = false, expect = false;
+    bool nonzero_body = false;
+    while (*line) {
+        char *line_end = strstr(line, "\r\n");
+        if (!line_end) return 400;
+        if (line == line_end) break;
+        *line_end = '\0';
+        char *colon = strchr(line, ':');
+        if (!colon || colon == line) return 400;
+        for (char *p = line; p != colon; ++p) {
+            if (!token((unsigned char)*p)) return 400;
+        }
+        *colon = '\0';
+        char *value = colon + 1;
+        for (char *p = value; *p; ++p) {
+            if (((unsigned char)*p < 32 && *p != '\t') || (unsigned char)*p == 127)
+                return 400;
+        }
+        while (*value == ' ' || *value == '\t') ++value;
+        char *end = value + strlen(value);
+        while (end > value && (end[-1] == ' ' || end[-1] == '\t')) *--end = '\0';
+        if (!strcasecmp(line, "Host")) {
+            if (host || !*value || strpbrk(value, " \t,/@\\?#")) return 400;
+            host = true;
+        } else if (!strcasecmp(line, "Content-Length")) {
+            if (content_length || !*value) return 400;
+            content_length = true;
+            for (char *p = value; *p; ++p) {
+                if (*p < '0' || *p > '9') return 400;
+                nonzero_body |= *p != '0';
+            }
+        } else if (!strcasecmp(line, "Transfer-Encoding")) {
+            if (transfer || !*value) return 400;
+            transfer = true;
+        } else if (!strcasecmp(line, "Expect")) {
+            expect = true;
+        }
+        line = line_end + 2;
+    }
+    if (http11 && !host) return 400;
+    if (transfer && content_length) return 400;
+    /* Unsupported methods need no body parsing: this connection is closed. */
+    if (!supported) return 405;
+    if (expect) return 417;
+    if (transfer || nonzero_body) return 400;
+    return 200;
+}
+```
 
 Получает адрес первой строки после стартовой и два признака — используется ли HTTP/1.1 и поддерживается ли метод. Цикл ищет очередное `\r\n`, отделяет имя по двоеточию, проверяет символы и убирает пробелы и табуляцию по краям значения. Имена сравниваются через `strcasecmp`, поэтому `host` и `Host` равноправны.
 
@@ -422,9 +1111,47 @@ sendfile(connection->file_fd, connection->fd,
 
 ### [http_reason()](../code/src/http.c#L98)
 
+```c
+const char *http_reason(int status)
+{
+    switch (status) {
+    case 200: return "OK";
+    case 400: return "Bad Request";
+    case 403: return "Forbidden";
+    case 404: return "Not Found";
+    case 405: return "Method Not Allowed";
+    case 408: return "Request Timeout";
+    case 414: return "URI Too Long";
+    case 417: return "Expectation Failed";
+    case 431: return "Request Header Fields Too Large";
+    case 503: return "Service Unavailable";
+    default: return "Internal Server Error";
+    }
+}
+```
+
 Получает код и через `switch` возвращает указатель на постоянную строку. Например, 404 превращается в `Not Found`. Ветка `default` возвращает `Internal Server Error`, в том числе для 500. Строку используют `prepare` в тексте ошибки и `http_response` в первой строке ответа. Освобождать её через `free` не нужно.
 
 ### [http_response()](../code/src/http.c#L115)
+
+```c
+int http_response(char *buffer, size_t capacity, int status,
+                  const char *type, unsigned long long length)
+{
+    time_t now = time(NULL);
+    struct tm utc;
+    gmtime_r(&now, &utc);
+    char date[64];
+    strftime(date, sizeof(date), "%a, %d %b %Y %H:%M:%S GMT", &utc);
+    int count = snprintf(buffer, capacity,
+        "HTTP/1.1 %d %s\r\nDate: %s\r\nServer: coursework-http\r\n"
+        "Content-Length: %llu\r\nContent-Type: %s\r\n"
+        "Connection: close\r\nX-Content-Type-Options: nosniff\r\n%s\r\n",
+        status, http_reason(status), date, length, type,
+        status == 405 ? "Allow: GET, HEAD\r\n" : "");
+    return count < 0 || (size_t)count >= capacity ? -1 : count;
+}
+```
 
 `prepare` передаёт буфер, его вместимость, статус, тип содержимого и длину тела. `time` получает календарное время, `gmtime_r` переводит его в UTC в локальной структуре, `strftime` форматирует дату. `snprintf` собирает текст ответа. Для нашего файла важны следующие строки (часть полей опущена).
 
@@ -445,7 +1172,88 @@ Connection: close
 
 В [files.h](../code/src/files.h) посмотри на `struct static_file`. Через эту структуру `files_open` передаёт вызывающему коду сразу три результата — дескриптор, размер и тип. Отдельно через `return` передаётся HTTP-код.
 
+```c
+#ifndef FILES_H
+#define FILES_H
+
+#include <sys/types.h>
+
+struct static_file {
+    int fd;
+    off_t size;
+    const char *type;
+};
+
+/* On 200, the caller owns file->fd. Errors leave it at -1. */
+int files_open(int root_fd, const char *target, struct static_file *file);
+
+#endif
+```
+
 ### [files_open()](../code/src/files.c#L73)
+
+```c
+int files_open(int root_fd, const char *target, struct static_file *file)
+{
+    *file = (struct static_file){.fd = -1};
+    char path[HTTP_TARGET_LIMIT];
+    int status = decode(target, path);
+    if (status != 200) return status;
+    size_t length = strlen(path);
+    bool trailing_slash = length && path[length - 1] == '/';
+    char *parts[HTTP_TARGET_LIMIT / 2];
+    size_t count = 0;
+    char *save = NULL;
+    for (char *p = strtok_r(path, "/", &save); p; p = strtok_r(NULL, "/", &save)) {
+        if (p[0] == '.') return 403;
+        parts[count++] = p;
+    }
+    int directory = root_fd;
+    int opened = -1;
+    const char *name = "index.html";
+    for (size_t i = 0; i < count; ++i) {
+        name = parts[i];
+        int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
+        if (i + 1 < count || trailing_slash) flags |= O_DIRECTORY;
+        opened = openat(directory, name, flags);
+        int error = errno;
+        if (directory != root_fd) close(directory);
+        directory = -1;
+        if (opened < 0) return file_error(error);
+        if (i + 1 < count) directory = opened;
+    }
+    struct stat info;
+    if (opened < 0) {
+        opened = openat(root_fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (opened < 0) return file_error(errno);
+    }
+    if (fstat(opened, &info) < 0) {
+        close(opened);
+        return 500;
+    }
+    if (S_ISDIR(info.st_mode)) {
+        int index = openat(opened, "index.html", O_RDONLY | O_CLOEXEC |
+                           O_NOFOLLOW | O_NONBLOCK);
+        int error = errno;
+        close(opened);
+        if (index < 0) return error == ENOENT ? 403 : file_error(error);
+        opened = index;
+        name = "index.html";
+        if (fstat(opened, &info) < 0) {
+            close(opened);
+            return 500;
+        }
+    }
+    if (!S_ISREG(info.st_mode) || !(info.st_mode & 0444)) {
+        close(opened);
+        return 403;
+    }
+    file->fd = opened;
+    file->size = info.st_size;
+    file->type = mime_type(name);
+    return 200;
+}
+```
 
 `connection_read` передаёт открытый корневой каталог `root_fd`, адрес из запроса и указатель на результат. Для начала функция ставит `file->fd = -1`. Проследим более длинный условный путь `/img/logo.png?v=2`, чтобы увидеть работу цикла.
 
@@ -468,15 +1276,64 @@ Connection: close
 
 ### [decode()](../code/src/files.c#L20)
 
+```c
+static int decode(const char *target, char *path)
+{
+    if (*target != '/') return 400;
+    size_t size = 0;
+    for (size_t i = 0; target[i] && target[i] != '?'; ++i) {
+        unsigned char c = (unsigned char)target[i];
+        if (c == '#') return 400;
+        if (c == '%') {
+            if (!target[i + 1] || !target[i + 2]) return 400;
+            int a = hex((unsigned char)target[i + 1]);
+            int b = hex((unsigned char)target[i + 2]);
+            if (a < 0 || b < 0) return 400;
+            c = (unsigned char)(a * 16 + b);
+            i += 2;
+        }
+        if (c < 32 || c == 127 || c == '\\') return 400;
+        if (size + 1 >= HTTP_TARGET_LIMIT) return 414;
+        path[size++] = (char)c;
+    }
+    path[size] = '\0';
+    return 200;
+}
+```
+
 Берёт адрес запроса и выходной массив. Идёт до первого обычного `?` или конца строки. В `/my%20file.css?v=1` последовательность `%20` даёт пробел, а параметры после вопросительного знака в имя файла не попадают. Результат — `/my file.css`.
 
 Декодирование выполняется один раз. Некорректное кодирование, буквальный `#` в пути, управляющий байт или обратная косая черта дают 400. При нехватке места возвращается 414, при успехе 200. Проверка компонентов на начальную точку в `files_open` происходит уже после декодирования.
 
 ### [hex()](../code/src/files.c#L12)
 
+```c
+static int hex(unsigned char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+```
+
 `decode` дважды вызывает функцию для пары символов после процента. Она переводит одну шестнадцатеричную цифру в число от 0 до 15 либо возвращает −1. Для `%20` получаем `2 × 16 + 0 = 32`, это код пробела. Буквы от A до F распознаются в обоих регистрах.
 
 ### [file_error()](../code/src/files.c#L43)
+
+```c
+static int file_error(int error)
+{
+    switch (error) {
+    case ENOENT: return 404;
+    case ENAMETOOLONG: return 414;
+    case EACCES: case EPERM: case ELOOP: case ENOTDIR: case ENXIO: case ENODEV:
+        return 403;
+    case EMFILE: case ENFILE: case ENOMEM: return 503;
+    default: return 500;
+    }
+}
+```
 
 `files_open` передаёт код ошибки ОС. Функция выбирает HTTP-статус для клиента.
 
@@ -492,6 +1349,26 @@ Connection: close
 
 ### [mime_type()](../code/src/files.c#L55)
 
+```c
+static const char *mime_type(const char *name)
+{
+    const char *ext = strrchr(name, '.');
+    if (!ext) return "application/octet-stream";
+    static const struct { const char *ext, *type; } types[] = {
+        {".html", "text/html; charset=utf-8"}, {".htm", "text/html; charset=utf-8"},
+        {".css", "text/css; charset=utf-8"}, {".js", "text/javascript; charset=utf-8"},
+        {".txt", "text/plain; charset=utf-8"}, {".json", "application/json"},
+        {".svg", "image/svg+xml"}, {".png", "image/png"}, {".jpg", "image/jpeg"},
+        {".jpeg", "image/jpeg"}, {".gif", "image/gif"}, {".ico", "image/x-icon"},
+        {".pdf", "application/pdf"}, {".webp", "image/webp"}
+    };
+    for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); ++i) {
+        if (!strcasecmp(ext, types[i].ext)) return types[i].type;
+    }
+    return "application/octet-stream";
+}
+```
+
 Для найденного файла `strrchr` ищет последнюю точку в имени. Затем `strcasecmp` сравнивает расширение с таблицей без учёта регистра. Выражение `sizeof(types) / sizeof(types[0])` делит размер всей таблицы на размер одной записи и даёт количество записей. Для `style.css` возвращается строка `text/css; charset=utf-8`, для неизвестного расширения — `application/octet-stream`. Эта строка попадёт в `Content-Type`.
 
 <a id="log"></a>
@@ -500,13 +1377,75 @@ Connection: close
 
 [log.h](../code/src/log.h) объявляет три функции. Запись `format(printf, 2, 3)` позволяет компилятору сверять строку формата во втором аргументе `log_event` с подставляемыми значениями начиная с третьего. В [log.c](../code/src/log.c) переменная `static FILE *stream` хранит один общий поток вывода в файл. Здесь слово «поток» означает объект ввода-вывода библиотеки C.
 
+```c
+#ifndef LOG_H
+#define LOG_H
+
+int log_open(const char *path);
+void log_close(void);
+void log_event(const char *level, const char *format, ...)
+    __attribute__((format(printf, 2, 3)));
+
+#endif
+```
+
+```c
+static FILE *stream;
+```
+
 ### [log_open()](../code/src/log.c#L12)
+
+```c
+int log_open(const char *path)
+{
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW |
+                        O_NONBLOCK, 0600);
+    if (fd < 0) return -1;
+    struct stat info;
+    if (fstat(fd, &info) < 0 || !S_ISREG(info.st_mode)) {
+        close(fd);
+        return -1;
+    }
+    stream = fdopen(fd, "a");
+    if (!stream) {
+        close(fd);
+        return -1;
+    }
+    setvbuf(stream, NULL, _IOLBF, 0);
+    return 0;
+}
+```
 
 `main` передаёт путь к журналу. `open` открывает файл на запись с добавлением в конец (`O_APPEND`), при необходимости создаёт его (`O_CREAT`) с запрошенными правами `0600` — чтение и запись владельцу. `O_NOFOLLOW` запрещает открывать конечную символическую ссылку, `fstat` и `S_ISREG` проверяют, что открыт обычный файл.
 
 `fdopen(fd, "a")` связывает дескриптор с объектом `FILE`, с которым умеет работать `fprintf`. `setvbuf` с `_IOLBF` включает построчную буферизацию, поэтому можно следить за журналом во время работы. При успехе функция возвращает 0. При ошибке открытия, проверки или `fdopen` возвращает −1 и закрывает дескриптор, если уже успела получить его.
 
 ### [log_event()](../code/src/log.c#L37)
+
+```c
+void log_event(const char *level, const char *format, ...)
+{
+    char message[1536];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(message, sizeof(message), format, args);
+    va_end(args);
+    /* User-controlled strings must never inject another log line. */
+    for (char *p = message; *p; ++p) {
+        if ((unsigned char)*p < 32 || (unsigned char)*p == 127) *p = '?';
+    }
+    time_t now = time(NULL);
+    struct tm utc;
+    gmtime_r(&now, &utc);
+    char stamp[32];
+    strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%SZ", &utc);
+    /* POSIX stdio locks the stream for this whole fprintf call. */
+    if (stream && fprintf(stream, "%s %s %s\n", stamp, level, message) < 0) {
+        fprintf(stderr, "Cannot write event log\n");
+        clearerr(stream);
+    }
+}
+```
 
 Сервер и рабочие потоки передают уровень события, строку формата и значения. Например, `log_event("INFO", "worker=%u started", worker->id)` подставит номер потока вместо `%u`.
 
@@ -516,6 +1455,14 @@ Connection: close
 
 ### [log_close()](../code/src/log.c#L31)
 
+```c
+void log_close(void)
+{
+    if (stream) fclose(stream);
+    stream = NULL;
+}
+```
+
 После выхода из `server_run` функция `main` вызывает `log_close` без аргументов. `fclose` сбрасывает остатки буфера и закрывает связанный дескриптор. Затем `stream` сбрасывается в `NULL`. Возвращаемого значения нет.
 
 <a id="cli"></a>
@@ -523,6 +1470,49 @@ Connection: close
 ## 9. config.c — как аргументы попадают в настройки
 
 ### [config_parse()](../code/src/config.c#L36)
+
+```c
+int config_parse(struct config *config, int argc, char **argv)
+{
+    *config = (struct config){
+        .address = "127.0.0.1", .port = 8080, .root = "code/www",
+        .threads = 4, .max_connections = 256, .timeout = 15,
+        .log_path = "server.log"
+    };
+    static const struct option options[] = {
+        {"address", required_argument, NULL, 'a'},
+        {"port", required_argument, NULL, 'p'},
+        {"root", required_argument, NULL, 'r'},
+        {"threads", required_argument, NULL, 't'},
+        {"max-connections", required_argument, NULL, 'c'},
+        {"timeout", required_argument, NULL, 's'},
+        {"log", required_argument, NULL, 'l'},
+        {"help", no_argument, NULL, 'h'},
+        {NULL, 0, NULL, 0}
+    };
+    int option;
+    while ((option = getopt_long(argc, argv, "", options, NULL)) != -1) {
+        switch (option) {
+        case 'a': config->address = optarg; break;
+        case 'r': config->root = optarg; break;
+        case 'l': config->log_path = optarg; break;
+        case 'p': if (number(optarg, 65535, &config->port)) return -1; break;
+        case 't': if (number(optarg, CONFIG_MAX_THREADS, &config->threads)) return -1; break;
+        case 'c':
+            if (number(optarg, FD_SETSIZE - 32, &config->max_connections)) return -1;
+            break;
+        case 's': if (number(optarg, 3600, &config->timeout)) return -1; break;
+        case 'h': config->help = true; break;
+        default: return -1;
+        }
+    }
+    if (optind != argc) {
+        fprintf(stderr, "Unexpected argument: %s\n", argv[optind]);
+        return -1;
+    }
+    return 0;
+}
+```
 
 Теперь вернись к первому вызову в `main`. Функция получает адрес структуры и аргументы командной строки. Сначала присваивает структуре значения по умолчанию из [config.c](../code/src/config.c). Неуказанные поля, включая `help`, обнуляются. Затем `getopt_long` ищет очередной параметр в таблице `options`.
 
@@ -539,11 +1529,42 @@ Connection: close
 
 ### [number()](../code/src/config.c#L9)
 
+```c
+static int number(const char *text, unsigned max, unsigned *value)
+{
+    char *end = NULL;
+    errno = 0;
+    unsigned long parsed = strtoul(text, &end, 10);
+    if (text[0] < '0' || text[0] > '9' || errno || *end ||
+        parsed == 0 || parsed > max) {
+        fprintf(stderr, "Invalid number: %s (expected 1..%u)\n", text, max);
+        return -1;
+    }
+    *value = (unsigned)parsed;
+    return 0;
+}
+```
+
 Принимает текст, максимум и адрес, куда записать число. Перед `strtoul(text, &end, 10)` обнуляет `errno`, чтобы отличить новую ошибку от старой. Число 10 задаёт десятичную систему. Через `end` библиотека сообщает, где остановилась.
 
 Для `12abc` число получится 12, но `*end` будет равно `'a'`. Поэтому такой ввод отвергается. Первая позиция должна быть цифрой, результат должен быть положительным и укладываться в предел. При ошибке функция печатает подсказку и возвращает −1. При успехе записывает число через `*value` и возвращает 0.
 
 ### [config_usage()](../code/src/config.c#L23)
+
+```c
+void config_usage(const char *program)
+{
+    printf("Usage: %s [options]\n"
+           "  --address IPv4       Bind address (127.0.0.1)\n"
+           "  --port N             TCP port (8080)\n"
+           "  --root DIRECTORY     Document root (code/www)\n"
+           "  --threads N          Worker threads, 1..%u (4)\n"
+           "  --max-connections N  Global active connection limit (256)\n"
+           "  --timeout SECONDS    Header deadline and idle timeout (15)\n"
+           "  --log FILE           Append-only event log (server.log)\n"
+           "  --help               Show this help\n", program, CONFIG_MAX_THREADS);
+}
+```
 
 Если `config_parse` установила `help`, `main` передаёт сюда `argv[0]`. Функция подставляет имя программы и максимальное число потоков в справку и печатает её через `printf`. Ничего не возвращает. Посмотри результат командой `./code/build/http-server --help`.
 
