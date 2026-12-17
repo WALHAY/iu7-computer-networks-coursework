@@ -1,0 +1,35 @@
+\unnumberedchapter{ПРИЛОЖЕНИЕ А}
+\begin{center}\textbf{Структура проекта}\end{center}
+
+В листинге~\ref{lst:tree} показано расположение исходных текстов,
+файлов сайта, тестов и расчётно-пояснительной записки.
+\renewcommand{\thelstlisting}{А.1}
+\begin{lstlisting}[language={},caption={Структура проекта},label=lst:tree,basicstyle=\small\ttfamily,lineskip=-2pt]
+.
+|-- Makefile
+|-- README.md
+|-- code
+|   |-- Makefile
+|   |-- src
+|   |   |-- main.c
+|   |   |-- config.c, config.h
+|   |   |-- server.c, server.h
+|   |   |-- connection.c, connection.h
+|   |   |-- http.c, http.h
+|   |   |-- files.c, files.h
+|   |   +-- log.c, log.h
+|   |-- tests
+|   |   |-- unit.c
+|   |   |-- integration.py
+|   |   +-- benchmark.py
+|   +-- www
+|       |-- index.html
+|       +-- style.css
+|-- docs
++-- report
+    |-- Makefile
+    |-- main.tex
+    |-- preamble.tex
+    +-- parts
+\end{lstlisting}
+\label{report:lastpage}

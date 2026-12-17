@@ -26,7 +26,7 @@
 \setcounter{secnumdepth}{1}
 \setcounter{tocdepth}{1}
 \usepackage[titles]{tocloft}
-\setlength{\cftbeforechapskip}{0.3em}
+\setlength{\cftbeforechapskip}{0.15em}
 \renewcommand{\cftchapfont}{\normalfont}
 \renewcommand{\cftchappagefont}{\normalfont}
 \renewcommand{\cftchapleader}{\cftdotfill{\cftdotsep}}
@@ -34,9 +34,6 @@
 \addto\captionsrussian{\renewcommand{\contentsname}{СОДЕРЖАНИЕ}}
 
 \usepackage{amsmath}
-\counterwithout{figure}{chapter}
-\counterwithout{table}{chapter}
-\counterwithout{equation}{chapter}
 \AddToHook{env/equation/begin}{%
   \setlength{\abovedisplayskip}{\baselineskip}%
   \setlength{\belowdisplayskip}{\baselineskip}%
@@ -62,14 +59,14 @@
 \captionsetup[table]{name=Таблица,justification=raggedright,
   singlelinecheck=false,font={small,stretch=1}}
 \usepackage{listings}
-\lstset{numberbychapter=false,language=C,basicstyle=\small\ttfamily,breaklines=true,
+\lstset{numberbychapter=true,language=C,basicstyle=\small\ttfamily,breaklines=true,
   columns=fullflexible,keepspaces=true,showstringspaces=false,
   frame=single,framesep=3pt,framerule=0.4pt,xleftmargin=4pt,xrightmargin=4pt,
   captionpos=t,aboveskip=12pt,belowskip=12pt}
 \addto\captionsrussian{\renewcommand{\lstlistingname}{Листинг}}
 
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
 \tikzset{box/.style={draw,rounded corners=2pt,align=center,font=\small,
   minimum height=1cm,text width=4.2cm},arrow/.style={-{Stealth},thick}}
 
@@ -106,3 +103,11 @@
    \sloppy\clubpenalty=10000\widowpenalty=10000}
   {\endlist}
 \makeatother
+\tikzset{flowstep/.style={draw,align=center,font=\small,text width=7cm,minimum height=10mm},
+  terminal/.style={flowstep,rounded corners=5mm,text width=4cm},
+  question/.style={diamond,draw,aspect=3,align=center,font=\small,inner sep=1pt},
+  pathline/.style={-{Stealth},semithick}}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18,every axis/.append style={width=14cm,height=7cm,
+font=\small,grid=major,grid style={black!15},scaled ticks=false,
+tick label style={/pgf/number format/1000 sep={\,}},xlabel={Число клиентов}}}
