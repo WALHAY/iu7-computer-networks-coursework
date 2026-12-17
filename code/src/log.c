@@ -41,7 +41,7 @@ void log_event(const char *level, const char *format, ...)
     va_start(args, format);
     vsnprintf(message, sizeof(message), format, args);
     va_end(args);
-    /* User-controlled strings must never inject another log line. */
+    // Управляющие символы из запроса не должны создавать поддельные строки журнала.
     for (char *p = message; *p; ++p) {
         if ((unsigned char)*p < 32 || (unsigned char)*p == 127) *p = '?';
     }
@@ -50,7 +50,7 @@ void log_event(const char *level, const char *format, ...)
     gmtime_r(&now, &utc);
     char stamp[32];
     strftime(stamp, sizeof(stamp), "%Y-%m-%dT%H:%M:%SZ", &utc);
-    /* POSIX stdio locks the stream for this whole fprintf call. */
+    // Один вызов fprintf удерживает блокировку потока вывода на время записи всей строки.
     if (stream && fprintf(stream, "%s %s %s\n", stamp, level, message) < 0) {
         fprintf(stderr, "Cannot write event log\n");
         clearerr(stream);

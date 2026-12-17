@@ -42,6 +42,7 @@ static int parse_headers(char *line, bool http11, bool supported)
             content_length = true;
             for (char *p = value; *p; ++p) {
                 if (*p < '0' || *p > '9') return 400;
+                // Достаточно одной ненулевой цифры. Так даже очень длинное число не вызовет переполнения.
                 nonzero_body |= *p != '0';
             }
         } else if (!strcasecmp(line, "Transfer-Encoding")) {
@@ -53,8 +54,9 @@ static int parse_headers(char *line, bool http11, bool supported)
         line = line_end + 2;
     }
     if (http11 && !host) return 400;
+    // Два способа указать длину тела делают границы запроса неоднозначными.
     if (transfer && content_length) return 400;
-    /* Unsupported methods need no body parsing: this connection is closed. */
+    // После ответа 405 закроем соединение, поэтому тело неподдерживаемого запроса можно не читать.
     if (!supported) return 405;
     if (expect) return 417;
     if (transfer || nonzero_body) return 400;
@@ -69,6 +71,7 @@ int http_parse(char *header, struct http_request *request)
     *line_end = '\0';
     char *target = strchr(header, ' ');
     if (!target) return 400;
+    // Заменяем пробел нулевым байтом и сдвигаем указатель к началу пути.
     *target++ = '\0';
     request->head = strcmp(header, "HEAD") == 0;
     if (!*header) return 400;

@@ -74,6 +74,7 @@ int files_open(int root_fd, const char *target, struct static_file *file)
 {
     *file = (struct static_file){.fd = -1};
     char path[HTTP_TARGET_LIMIT];
+    // Сначала декодируем путь, чтобы проверка увидела и закодированные точки или разделители.
     int status = decode(target, path);
     if (status != 200) return status;
     size_t length = strlen(path);
@@ -90,10 +91,13 @@ int files_open(int root_fd, const char *target, struct static_file *file)
     const char *name = "index.html";
     for (size_t i = 0; i < count; ++i) {
         name = parts[i];
+        // O_NOFOLLOW запрещает ссылки на каждом шаге, O_NONBLOCK не даёт зависнуть при открытии FIFO.
         int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
         if (i + 1 < count || trailing_slash) flags |= O_DIRECTORY;
+        // Открываем имя относительно уже проверенного каталога, не собирая абсолютный путь.
         opened = openat(directory, name, flags);
         int error = errno;
+        // Корень общий для пула, а промежуточные каталоги принадлежат только этому запросу.
         if (directory != root_fd) close(directory);
         directory = -1;
         if (opened < 0) return file_error(error);
@@ -108,6 +112,7 @@ int files_open(int root_fd, const char *target, struct static_file *file)
         close(opened);
         return 500;
     }
+    // Для каталога выдаём только index.html. Если его нет, список файлов не показываем.
     if (S_ISDIR(info.st_mode)) {
         int index = openat(opened, "index.html", O_RDONLY | O_CLOEXEC |
                            O_NOFOLLOW | O_NONBLOCK);

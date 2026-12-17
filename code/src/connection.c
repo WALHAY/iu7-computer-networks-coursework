@@ -11,6 +11,7 @@
 #include <time.h>
 #include <unistd.h>
 
+// Лимит на один проход не даёт большой передаче надолго занять поток.
 #define WRITE_BUDGET (256 * 1024)
 
 uint64_t monotonic_ms(void)
@@ -51,6 +52,7 @@ static bool prepare(struct connection *connection, int status,
                     const char *type, off_t size)
 {
     connection->status = status;
+    // Со следующего вызова pselect этот сокет будет ожидать записи.
     connection->writing = true;
     connection->progress = monotonic_ms();
     unsigned long long length = (unsigned long long)size;
@@ -73,6 +75,7 @@ static bool prepare(struct connection *connection, int status,
 
 bool connection_read(struct connection *connection, int root_fd)
 {
+    // TCP может разбить заголовки между чтениями. Дописываем новые байты к уже принятым.
     ssize_t received = recv(connection->fd, connection->input + connection->input_size,
                             HTTP_HEADER_LIMIT - connection->input_size, 0);
     if (received < 0) {
@@ -87,7 +90,7 @@ bool connection_read(struct connection *connection, int root_fd)
     connection->progress = monotonic_ms();
     connection->input_size += (size_t)received;
     connection->input[connection->input_size] = '\0';
-    /* Also suppress bodies for HEAD errors detected before full parsing. */
+    // Для HEAD исключаем тело даже при ошибке до полного разбора запроса.
     connection->request.head = connection->input_size >= 5 &&
                                !memcmp(connection->input, "HEAD ", 5);
     char *end = strstr(connection->input, "\r\n\r\n");
@@ -98,6 +101,7 @@ bool connection_read(struct connection *connection, int root_fd)
             return prepare(connection, 431, NULL, 0);
         return true;
     }
+    // Обслуживаем один запрос на соединение. Всё после конца заголовков игнорируем.
     connection->input[size] = '\0';
     int status = http_parse(connection->input, &connection->request);
     if (status != 200) return prepare(connection, status, NULL, 0);
@@ -121,7 +125,8 @@ static ssize_t send_file(struct connection *connection, size_t count)
     off_t sent = (off_t)count;
     int result = sendfile(connection->file_fd, connection->fd,
                           connection->file_offset, &sent, NULL, 0);
-    /* macOS может передать часть данных даже при EAGAIN или EINTR. */
+    // На macOS sendfile может передать часть файла даже при EAGAIN или EINTR.
+    // Продвигаем смещение на фактическое число байтов, чтобы не отправить их повторно.
     if (sent > 0) {
         connection->file_offset += sent;
         return (ssize_t)sent;
@@ -134,6 +139,7 @@ bool connection_write(struct connection *connection)
     size_t budget = WRITE_BUDGET;
     while (budget) {
         ssize_t sent;
+        // Сначала досылаем заголовки. Для HEAD на этом ответ заканчивается.
         if (connection->header_sent < connection->header_size) {
             sent = send(connection->fd, connection->header + connection->header_sent,
                         connection->header_size - connection->header_sent, 0);
@@ -148,6 +154,7 @@ bool connection_write(struct connection *connection)
             size_t count = remaining > (off_t)budget ? budget : (size_t)remaining;
             sent = send_file(connection, count);
             if (sent < 0) return write_error(connection);
+            // Конец файла раньше заявленного Content-Length означает неполный ответ.
             if (sent == 0) {
                 connection->outcome = "file_truncated";
                 return false;
@@ -177,8 +184,10 @@ bool connection_check_timeout(struct connection *connection, uint64_t now,
                               unsigned timeout_seconds)
 {
     uint64_t limit = (uint64_t)timeout_seconds * 1000;
+    // Срок чтения считаем от подключения, чтобы клиент не продлевал его по одному байту.
     if (!connection->writing && now - connection->started >= limit)
         return prepare(connection, 408, NULL, 0);
+    // При отправке ограничиваем только простой с последней успешной записи.
     if (connection->writing && now - connection->progress >= limit) {
         connection->outcome = "write_timeout";
         return false;

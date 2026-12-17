@@ -60,6 +60,7 @@ int config_parse(struct config *config, int argc, char **argv)
         case 'p': if (number(optarg, 65535, &config->port)) return -1; break;
         case 't': if (number(optarg, CONFIG_MAX_THREADS, &config->threads)) return -1; break;
         case 'c':
+            // Оставляем запас номеров для служебных дескрипторов. Сам номер сокета проверяем при приёме.
             if (number(optarg, FD_SETSIZE - 32, &config->max_connections)) return -1;
             break;
         case 's': if (number(optarg, 3600, &config->timeout)) return -1; break;

@@ -33,6 +33,7 @@ static int prepare_socket(int fd)
     if (fd < 0) return -1;
     int status = fcntl(fd, F_GETFL);
     int flags = fcntl(fd, F_GETFD);
+    // Неблокирующий сокет позволяет потоку вернуться к другим клиентам, если операция пока невозможна.
     if (status < 0 || flags < 0 ||
         fcntl(fd, F_SETFL, status | O_NONBLOCK) < 0 ||
         fcntl(fd, F_SETFD, flags | FD_CLOEXEC) < 0) {
@@ -79,11 +80,12 @@ static void drop(struct server *server, struct connection **slot)
     atomic_fetch_sub(&server->active, 1);
 }
 
-/* Reserve before accept: the global limit also holds during accept races. */
+// Резервируем место до accept(), чтобы два потока не заняли последнее место одновременно.
 static bool reserve(struct server *server)
 {
     unsigned count = atomic_load(&server->active);
     while (count < server->config->max_connections) {
+        // При несовпадении функция обновляет count. Проверяем лимит заново.
         if (atomic_compare_exchange_weak(&server->active, &count, count + 1)) return true;
     }
     return false;
@@ -93,7 +95,7 @@ static void accept_clients(struct worker *worker, struct connection **clients,
                            uint64_t *retry_after)
 {
     struct server *server = worker->server;
-    /* A burst of new clients must not starve existing transfers. */
+    // Ограничиваем серию приёмов, чтобы новые подключения не задерживали текущие передачи.
     for (unsigned i = 0; i < 16 && !atomic_load(&server->stop); ++i) {
         if (!reserve(server)) break;
         struct sockaddr_in address;
@@ -102,6 +104,7 @@ static void accept_clients(struct worker *worker, struct connection **clients,
         if (fd < 0) {
             int error = errno;
             atomic_fetch_sub(&server->active, 1);
+            // Другой поток мог первым забрать клиента из общей очереди. Тогда EAGAIN штатен.
             if (error != EAGAIN && error != EWOULDBLOCK && error != EINTR &&
                 error != ECONNABORTED) {
                 log_event("WARN", "worker=%u accept: %s", worker->id, strerror(error));
@@ -136,10 +139,13 @@ static void *worker_run(void *argument)
 {
     struct worker *worker = argument;
     struct server *server = worker->server;
+    // Сокет обслуживает только принявший его поток. Индекс в таблице равен номеру сокета.
     struct connection *clients[FD_SETSIZE] = {0};
     uint64_t retry_after = 0;
     log_event("INFO", "worker=%u started", worker->id);
+    // pselect оставляет в наборах только готовые сокеты, поэтому каждый раз собираем наборы заново.
     while (!atomic_load(&server->stop)) {
+        // Для каждого клиента ждём либо данные запроса, либо возможность продолжить ответ.
         fd_set readers, writers;
         FD_ZERO(&readers);
         FD_ZERO(&writers);
@@ -161,12 +167,13 @@ static void *worker_run(void *argument)
         }
         struct timespec timeout = {.tv_sec = 1};
         int ready = pselect(maximum + 1, &readers, &writers, NULL, &timeout, NULL);
+        // При ошибке ожидания останавливаем весь пул, кроме случая прерывания сигналом.
         if (ready < 0) {
             if (errno == EINTR) continue;
             log_event("ERROR", "worker=%u pselect: %s", worker->id, strerror(errno));
             atomic_store(&server->failed, true);
             atomic_store(&server->stop, true);
-            kill(getpid(), SIGTERM); /* Wake the main thread in sigwait(). */
+            kill(getpid(), SIGTERM);  // Будим главный поток, ожидающий в sigwait().
             break;
         }
         if (!ready) continue;
@@ -195,6 +202,7 @@ static int setup_signals(sigset_t *signals)
     sigemptyset(signals);
     sigaddset(signals, SIGINT);
     sigaddset(signals, SIGTERM);
+    // Блокируем сигналы до создания пула. Потоки наследуют маску, а сигналы принимает главный поток.
     int error = pthread_sigmask(SIG_BLOCK, signals, NULL);
     if (error) {
         fprintf(stderr, "Cannot block signals: %s\n", strerror(error));
@@ -202,6 +210,7 @@ static int setup_signals(sigset_t *signals)
     }
     struct sigaction ignore = {.sa_handler = SIG_IGN};
     sigemptyset(&ignore.sa_mask);
+    // При отключении клиента хотим получить ошибку записи без завершения всего процесса.
     if (sigaction(SIGPIPE, &ignore, NULL) < 0) {
         perror("sigaction");
         return -1;
@@ -261,6 +270,7 @@ int server_run(const struct config *config)
         log_event("INFO", "shutdown signal=%d", caught);
         atomic_store(&server.stop, true);
     }
+    // Даже при неполном запуске пула ждём все созданные потоки до закрытия общих ресурсов.
     for (unsigned i = 0; i < started; ++i) pthread_join(threads[i], NULL);
     close(server.listener);
     close(server.root_fd);

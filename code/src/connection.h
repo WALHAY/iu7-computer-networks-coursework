@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <sys/types.h>
 
+// Храним состояние между событиями pselect, включая позиции частично отправленных данных.
 struct connection {
     int fd;
     int file_fd;
@@ -34,6 +35,7 @@ struct connection {
 uint64_t monotonic_ms(void);
 struct connection *connection_create(int fd, unsigned worker, const char *peer);
 void connection_destroy(struct connection *connection);
+// Функции чтения, записи и проверки тайм-аута возвращают false, когда поток должен закрыть сокет.
 bool connection_read(struct connection *connection, int root_fd);
 bool connection_write(struct connection *connection);
 bool connection_check_timeout(struct connection *connection, uint64_t now,

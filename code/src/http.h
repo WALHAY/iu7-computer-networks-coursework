@@ -13,7 +13,7 @@ struct http_request {
     char target[HTTP_TARGET_LIMIT];
 };
 
-/* Mutates a complete, NUL-terminated header. Returns 200 or an error status. */
+// Разбор меняет буфер заголовков на месте и возвращает 200 или код ошибки HTTP.
 int http_parse(char *header, struct http_request *request);
 const char *http_reason(int status);
 int http_response(char *buffer, size_t capacity, int status,
