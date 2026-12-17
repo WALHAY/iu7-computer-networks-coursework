@@ -23,13 +23,13 @@
 \begin{figure}[htbp]\centering\singlespacing
 \begin{tikzpicture}[node distance=8mm,font=\small]
 \node[terminal] (a) {Начало};
-\node[flowstep,below=of a] (b) {Проверить параметры, открыть журнал, настроить сигналы};
-\node[flowstep,below=of b] (c) {Открыть каталог сайта, подготовить слушающий сокет};
+\node[flowstep,below=of a] (b) {Проверить параметры, открыть\\журнал и настроить сигналы};
+\node[flowstep,below=of b] (c) {Открыть каталог сайта\\и настроить слушающий сокет};
 \node[question,below=of c] (d) {Подготовка успешна?};
 \node[flowstep,below=of d] (e) {Создать рабочие потоки};
 \node[question,below=of e] (f) {Пул создан полностью?};
 \node[flowstep,below=of f] (g) {Дождаться SIGINT или SIGTERM};
-\node[flowstep,below=of g] (h) {Установить признак остановки, дождаться завершения потоков};
+\node[flowstep,below=of g] (h) {Установить признак остановки\\и дождаться завершения потоков};
 \node[flowstep,below=of h] (i) {Закрыть открытые ресурсы};
 \node[terminal,below=of i] (j) {Конец};
 \foreach \x/\y in {a/b,b/c,c/d,e/f,g/h,h/i,i/j}\draw[pathline] (\x)--(\y);
@@ -54,13 +54,15 @@
 \begin{tikzpicture}[node distance=7mm,font=\small]
 \node[terminal] (a) {Начало};
 \node[question,below=of a] (b) {Остановка?};
-\node[flowstep,below=of b] (c) {Проверить тайм-ауты, составить наборы сокетов};
-\node[flowstep,below=of c] (d) {Вызвать pselect() с ожиданием до одной секунды};
+\node[flowstep,below=of b] (c) {Проверить тайм-ауты\\и собрать наборы сокетов};
+\node[flowstep,below=of c] (d) {Вызвать pselect() со временем\\ожидания до одной секунды};
 \node[question,below=of d] (e) {Есть готовые сокеты?};
-\node[flowstep,below=of e] (f) {Обработать готовых клиентов, закрыть завершённые соединения};
-\node[flowstep,below=of f] (g) {При готовности слушающего сокета принять до 16 подключений};
-\node[flowstep,right=12mm of b,text width=3.1cm] (h) {Закрыть сокеты и файлы клиентов};
-\node[terminal,below=of h,text width=2.5cm] (i) {Конец};
+\node[flowstep,below=of e] (f) {Обслужить готовые сокеты\\и закрыть завершённые соединения};
+\node[flowstep,below=of f] (g) {Если слушающий сокет готов,\\принять до 16 подключений};
+% Ветка завершения располагается за правой границей основного столбца.
+\coordinate (exitcol) at (c.east |- b.east);
+\node[flowstep,right=12mm of exitcol,text width=3.6cm] (h) {Закрыть сокеты\\и файлы клиентов};
+\node[terminal,text width=2.5cm] (i) at (h.center |- c.center) {Конец};
 \draw[pathline](a)--(b);
 \draw[pathline](b)--node[above]{Да}(h);
 \draw[pathline](h)--(i);
@@ -69,8 +71,9 @@
 \draw[pathline](d)--(e);
 \draw[pathline](e)--node[right]{Да}(f);
 \draw[pathline](f)--(g);
-\draw[pathline](g.south)--++(0,-.45)-|(-4.6,0 |- b.west)--(b.west);
-\draw[pathline](e.west)--node[above]{Нет}(-4.6,0 |- e.west);
+\coordinate[left=12mm of c.west] (loopback);
+\draw[pathline](g.south)--++(0,-.5)-|(loopback |- b.west)--(b.west);
+\draw[pathline](e.west)--node[above]{Нет}(loopback |- e.west);
 \end{tikzpicture}
 \caption{Цикл рабочего потока при штатной работе}\label{fig:worker}
 \end{figure}
@@ -106,15 +109,15 @@ EAGAIN и продолжат работу~\cite{accept}. Для этого са�
 \begin{figure}[!ht]\centering\singlespacing
 \begin{tikzpicture}[node distance=6mm,font=\small]
 \node[terminal] (a) {Заголовки получены};
-\node[flowstep,below=of a] (b) {Разобрать строку запроса и поля заголовков};
+\node[flowstep,below=of a] (b) {Разобрать строку запроса\\и поля заголовков};
 \node[question,below=of b] (c) {Запрос допустим?};
-\node[flowstep,below=of c,text width=5cm] (d) {Проверить путь и открыть ресурс};
+\node[flowstep,below=of c,text width=5cm] (d) {Проверить путь\\и открыть ресурс};
 \node[question,below=of d] (e) {Файл доступен?};
-\node[flowstep,below=of e,text width=5cm] (f) {Определить размер и тип файла, задать код 200};
-\node[flowstep,right=18mm of e,text width=3.5cm] (g) {Записать код и текст ошибки};
+\node[flowstep,below=of e,text width=5cm] (f) {Определить тип и размер\\файла, задать код 200};
+\node[flowstep,right=18mm of e,text width=3.5cm] (g) {Записать код\\и текст ошибки};
 \node[flowstep,below=of f] (h) {Сформировать заголовки ответа};
 \node[question,below=of h] (i) {Метод HEAD?};
-\node[flowstep,below=of i,text width=5cm] (j) {Предусмотреть отправку файла или текста ошибки};
+\node[flowstep,below=of i,text width=5cm] (j) {Подготовить к отправке\\файл или текст ошибки};
 \node[terminal,below=of j,text width=5cm] (k) {Ожидание записи};
 \foreach \x/\y in {a/b,b/c,d/e,f/h,h/i,j/k}\draw[pathline](\x)--(\y);
 \draw[pathline](c)--node[right]{Да}(d);
