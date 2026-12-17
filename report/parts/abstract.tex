@@ -1,9 +1,9 @@
 \unnumberedchapter{РЕФЕРАТ}
 
-Расчётно-пояснительная записка содержит \pageref{report:lastpage}~с.,
-6~рис., 8~табл., 8~источников, 1~приложение.
+Расчётно-пояснительная записка содержит \pageref*{LastPage}~с.,
+\totalfigures~рис., \totaltables~табл., 8~источников, 1~приложение.
 
-{\raggedright\noindent HTTP-СЕРВЕР, ПУЛ ПОТОКОВ, PSELECT, НЕБЛОКИРУЮЩИЙ ВВОД-ВЫВОД, MACOS\par}
+{\raggedright\noindent\hyphenpenalty=10000\exhyphenpenalty=10000 HTTP-СЕРВЕР, ПУЛ ПОТОКОВ, PSELECT, НЕБЛОКИРУЮЩИЙ ВВОД-ВЫВОД, MACOS\par}
 
 Цель работы --- разработать статический HTTP-сервер, в котором каждый
 поток пула обслуживает несколько соединений с помощью функции pselect().

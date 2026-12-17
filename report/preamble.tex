@@ -1,115 +1,160 @@
 \usepackage[T2A]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage[english,russian]{babel}
+\usepackage{amsmath}
+\usepackage{pgfplots}
+\usepackage{graphicx}
+\usepackage{tocloft}
+\usepackage{listings}
+\usepackage{caption}
 \usepackage{tempora}
-\usepackage[left=30mm,right=15mm,top=20mm,bottom=20mm]{geometry}
+\usepackage{titlesec}
 \usepackage{setspace}
-\onehalfspacing
+\usepackage{geometry}
 \usepackage{indentfirst}
-\setlength{\parindent}{1.25cm}
+\usepackage{flafter}
+\usepackage{enumitem}
+\usepackage{array,tabularx}
+\usepackage[protrusion=false]{microtype}
+\usepackage{etoolbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
+
+\usepackage[figure,table]{totalcount}
+\usepackage{lastpage}
+\usepackage{xurl}
+\usepackage[unicode,hidelinks]{hyperref}
+
+\hypersetup{
+  pdftitle={Статический HTTP-сервер с архитектурой thread pool + pselect()},
+  pdfauthor={Колоколов Глеб Игоревич},
+  pdfsubject={Курсовая работа по компьютерным сетям},
+  pdflang={ru-RU},
+  bookmarksnumbered=true
+}
+\urlstyle{same}
+% Все записи содержания начинаются от левого поля.
+\setlength{\cftchapindent}{0pt}
+\setlength{\cftsecindent}{0pt}
+\setlength{\cftsecnumwidth}{1.2cm}
+\setcounter{tocdepth}{1}
+\setlength{\cftbeforetoctitleskip}{0pt}
+\setlength{\cftaftertoctitleskip}{\baselineskip}
+\renewcommand{\cfttoctitlefont}{\hfill\normalfont\large\bfseries}
+\renewcommand{\cftaftertoctitle}{\hfill\mbox{}}
+% Полужирные записи первого уровня содержания.
+\renewcommand{\cftchapfont}{\normalfont\bfseries}
+\renewcommand{\cftchappagefont}{\normalfont\bfseries}
+\setlength{\cftbeforechapskip}{0.4\baselineskip}
+
+\setlist{nosep}
+
+\newcommand{\unnumberedchapter}[1]{%
+  \chapter*{#1}%
+  \addcontentsline{toc}{chapter}{#1}%
+}
+\makeatletter
+\renewcommand\Large{\@setfontsize\Large{20pt}{20}}
+\renewcommand\large{\@setfontsize\large{16pt}{20}}
+\makeatother
+% Один абзацный отступ; переносы слов в заголовках запрещены (п. 6.2.4).
+\titleformat{\chapter}[block]
+  {\normalfont\large\bfseries\filright\hyphenpenalty=10000\exhyphenpenalty=10000}
+  {\thechapter}{0.5em}{}
+\titleformat{name=\chapter,numberless}[block]
+  {\normalfont\large\bfseries\centering\hyphenpenalty=10000\exhyphenpenalty=10000}{}{0pt}{}
+\titleformat{\section}[block]
+  {\normalfont\large\bfseries\filright\hyphenpenalty=10000\exhyphenpenalty=10000}
+  {\thesection}{0.5em}{}
+\titlespacing*{\chapter}{12.5mm}{0pt}{\baselineskip}
+\titlespacing*{name=\chapter,numberless}{0pt}{0pt}{\baselineskip}
+\titlespacing*{\section}{12.5mm}{\baselineskip}{0.5\baselineskip}
+\makeatletter
+\renewcommand{\@biblabel}[1]{#1.}
+% Пункт 6.16: номер источника начинается с абзацного отступа.
+\newcommand{\gostbiblabel}[1]{#1\hfil}
+\patchcmd{\thebibliography}
+  {\leftmargin\labelwidth\advance\leftmargin\labelsep}
+  {\setlength{\leftmargin}{0pt}%
+   \setlength{\itemindent}{\dimexpr1.25cm+\labelwidth+\labelsep\relax}%
+   \let\makelabel\gostbiblabel}
+  {}{\PackageError{report}{Cannot set bibliography paragraph indent}{Check the document class.}}
+% Номер страницы по центру листа при несимметричных полях (п. 6.3.1).
+\def\ps@plain{%
+  \let\@oddhead\@empty\let\@evenhead\@empty
+  \def\@oddfoot{\normalfont
+    \hspace*{\dimexpr.5\paperwidth-1in-\oddsidemargin\relax}%
+    \makebox[0pt]{\thepage}\hfil}%
+  \let\@evenfoot\@oddfoot
+}
+\makeatother
+
+\geometry{left=30mm}
+\geometry{right=10mm}
+\geometry{top=20mm}
+\geometry{bottom=20mm}
+
+\onehalfspacing
+\setdisplayskipstretch{1}
 \setlength{\parskip}{0pt}
 \setlength{\emergencystretch}{2em}
 \raggedbottom
+\pagestyle{plain}
 \clubpenalty=10000
 \widowpenalty=10000
-
-\usepackage{titlesec}
-\newcommand{\headingfont}{\normalfont\normalsize\bfseries
-  \hyphenpenalty=10000\exhyphenpenalty=10000}
-\titleformat{\chapter}[block]{\headingfont}
-  {\hspace{1.25cm}\thechapter}{0.5em}{\raggedright}
-\titleformat{name=\chapter,numberless}[block]
-  {\headingfont\centering}{}{0pt}{}
-\titlespacing*{\chapter}{0pt}{0pt}{20pt}
-\titleformat{\section}{\headingfont}{\thesection}{0.5em}{}
-\titlespacing*{\section}{\parindent}{18pt}{10pt}
-\setcounter{secnumdepth}{1}
-\setcounter{tocdepth}{1}
-\usepackage[titles]{tocloft}
-\setlength{\cftbeforechapskip}{0pt}
-\setlength{\cftbeforesecskip}{0pt}
-\setlength{\cftchapnumwidth}{1em}
-\setlength{\cftsecnumwidth}{1.8em}
-\renewcommand{\cftchapfont}{\normalfont}
-\renewcommand{\cftchappagefont}{\normalfont}
-\renewcommand{\cftchapleader}{\cftdotfill{\cftdotsep}}
-\addto\captionsrussian{\renewcommand{\contentsname}{СОДЕРЖАНИЕ}}
-
-\usepackage{amsmath}
-\AddToHook{env/equation/begin}{%
+\displaywidowpenalty=10000
+\predisplaypenalty=10000
+\postdisplaypenalty=10000
+% Пункт 6.8.1: свободная строка выше и ниже формулы.
+\AtBeginDocument{%
   \setlength{\abovedisplayskip}{\baselineskip}%
   \setlength{\belowdisplayskip}{\baselineskip}%
   \setlength{\abovedisplayshortskip}{\baselineskip}%
-  \setlength{\belowdisplayshortskip}{\baselineskip}}
-\newenvironment{symbolexplanation}
-  {\par\begingroup\parskip=0pt\parindent=1.25cm}
-  {\par\endgroup}
-\usepackage{array,tabularx,longtable}
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+% Пункт 6.8.2: <<где>> с абзаца, каждый символ с новой строки.
+\newlist{explanation}{itemize}{1}
+\setlist[explanation]{label={},leftmargin=\dimexpr1.25cm+2em\relax,
+  labelwidth=2em,labelsep=0pt,align=left,nosep,
+  beginpenalty=10000,midpenalty=10000,before=\interlinepenalty10000}
+
+\renewcommand{\cftchapleader}{\cftdotfill{\cftdotsep}}
+
+\addto\captionsrussian{%
+  \renewcommand{\figurename}{Рисунок}%
+  \renewcommand{\contentsname}{СОДЕРЖАНИЕ}%
+  \renewcommand{\bibname}{СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ}%
+}
+\DeclareCaptionLabelSeparator{dash}{~---~}
+\DeclareCaptionFont{gostcaption}{\small\setstretch{1}\hyphenpenalty=10000\exhyphenpenalty=10000}
+\captionsetup{labelsep=dash,font=gostcaption}
+
+\captionsetup[figure]{justification=centering,labelsep=dash}
+\captionsetup[table]{labelsep=dash,justification=raggedright,singlelinecheck=off}
+\counterwithout{figure}{chapter}
+\counterwithout{table}{chapter}
 \newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
 \renewcommand{\tabularxcolumn}[1]{>{\raggedright\arraybackslash}p{#1}}
-\usepackage{enumitem}
-\setlist{nosep,labelindent=\parindent,leftmargin=*,align=left}
-\setlist[itemize]{label=---}
-\setlist[enumerate]{label=\arabic*)}
-\usepackage{graphicx}
-\usepackage{caption}
-\DeclareCaptionLabelSeparator{gost}{\space---\space}
-\DeclareCaptionFont{nohyphen}{\hyphenpenalty=10000\exhyphenpenalty=10000}
-\captionsetup{labelsep=gost,font=small}
-\captionsetup[figure]{name=Рисунок,justification=centering,
-  font={small,stretch=1,nohyphen}}
-\captionsetup[table]{name=Таблица,justification=raggedright,
-  singlelinecheck=false,font={small,stretch=1}}
-\usepackage{listings}
+\def\labelitemi{---}
+% Маркер перечисления расположен на уровне абзацного отступа (п. 6.4.6).
+\setlist[itemize]{label=---,leftmargin=\dimexpr1.25cm+2em\relax,
+  labelwidth=2em,labelsep=0pt,align=left,itemindent=0pt}
+\setlist[enumerate]{label=\arabic*),leftmargin=\dimexpr1.25cm+2em\relax,
+  labelwidth=2em,labelsep=0pt,align=left,itemindent=0pt}
+\frenchspacing
+
+% Листинги сервера и графики измерений.
+\newcommand{\code}[1]{\texttt{\pdfnoligatures\font #1}}
 \lstset{numberbychapter=true,language=C,basicstyle=\small\ttfamily,breaklines=true,
   columns=fullflexible,keepspaces=true,showstringspaces=false,
   frame=single,framesep=3pt,framerule=0.4pt,xleftmargin=4pt,xrightmargin=4pt,
   captionpos=t,aboveskip=12pt,belowskip=12pt}
 \addto\captionsrussian{\renewcommand{\lstlistingname}{Листинг}}
 
-\usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,shapes.geometric}
-\tikzset{box/.style={draw,rounded corners=2pt,align=center,font=\small,
-  minimum height=1cm,text width=4.2cm},arrow/.style={-{Stealth},thick}}
-
-\usepackage[unicode,hidelinks]{hyperref}
-\hypersetup{pdftitle={Статический HTTP-сервер: thread pool + pselect},
-  pdfauthor={Колоколов Г. И.},pdfsubject={Курсовая работа по компьютерным сетям}}
-\urlstyle{same}
-\newcommand{\unnumberedchapter}[1]{\chapter*{#1}\addcontentsline{toc}{chapter}{#1}}
-\newcommand{\code}[1]{\texttt{\pdfnoligatures\font #1}}
-\addto\captionsrussian{\renewcommand{\bibname}{СПИСОК ИСПОЛЬЗОВАННЫХ ИСТОЧНИКОВ}}
-\makeatletter
-% Нижние выносные элементы последней строки учитываются в высоте страницы.
-\maxdepth=0pt
-\@maxdepth=0pt
-% При несимметричных полях центр листа левее центра текстового блока на 7,5 мм.
-\renewcommand{\ps@plain}{%
-  \let\@mkboth\@gobbletwo
-  \let\@oddhead\@empty
-  \let\@evenhead\@empty
-  \def\@oddfoot{\hfil\hspace*{-15mm}\thepage\hfil}%
-  \let\@evenfoot\@oddfoot}
-\pagestyle{plain}
-\renewcommand{\@biblabel}[1]{#1.}
-\renewenvironment{thebibliography}[1]
-  {\unnumberedchapter{\bibname}%
-   \list{\@biblabel{\@arabic\c@enumiv}}%
-     {\setlength{\leftmargin}{0pt}%
-      \setlength{\itemindent}{\dimexpr\parindent+0.5em\relax}%
-      \setlength{\labelwidth}{0pt}%
-      \setlength{\labelsep}{0.5em}%
-      \setlength{\itemsep}{0.5\baselineskip}%
-      \setlength{\parsep}{0pt}%
-      \usecounter{enumiv}}%
-   \sloppy\clubpenalty=10000\widowpenalty=10000}
-  {\endlist}
-\makeatother
 \tikzset{flowstep/.style={draw,align=center,font=\small,text width=7cm,minimum height=10mm},
   terminal/.style={flowstep,rounded corners=5mm,text width=4cm},
   question/.style={diamond,draw,aspect=3,align=center,font=\small,inner sep=1pt},
   pathline/.style={-{Stealth},semithick}}
-\usepackage{pgfplots}
 \pgfplotsset{compat=1.18,every axis/.append style={width=14cm,height=7cm,
 font=\small,grid=major,grid style={black!15},scaled ticks=false,
 tick label style={/pgf/number format/1000 sep={\,}},xlabel={Число клиентов}}}
