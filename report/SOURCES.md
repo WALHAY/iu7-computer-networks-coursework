@@ -52,7 +52,12 @@ https://github.com/denis96z/iu7-http-static-server — просмотрено д
   правила оформления»: https://docs.cntd.ru/document/1200157208
 - RFC 9110, HTTP Semantics: https://www.rfc-editor.org/rfc/rfc9110.html
 - RFC 9112, HTTP/1.1: https://www.rfc-editor.org/rfc/rfc9112.html
-- Системное руководство из macOS SDK 27.0, разделы 2 и 3 в
+- Для функций POSIX использованы разделы IEEE Std 1003.1-2024 на сайте
+  The Open Group. Для sendfile(2) использовано руководство Apple по macOS.
+  Прямые ссылки приведены в `parts/bibliography.tex`. Восемь адресов
+  и два DOI проверены 17.12.2026. Оформление электронных ресурсов сверено
+  с приложением Е ГОСТ 7.32–2017 и списком источников НИР.
+- Дополнительно использовано системное руководство из macOS SDK 27.0 в
   `$(xcrun --show-sdk-path)/usr/share/man`.
 
 ## Образец от 17.12.2026

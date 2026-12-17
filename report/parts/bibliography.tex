@@ -2,26 +2,52 @@
 \addcontentsline{toc}{chapter}{\bibname}
 \setlength{\itemsep}{0pt}
 \interlinepenalty=10000
+% Переносим адрес по границам каталогов, сохраняя домен и имя файла.
+\def\UrlBreaks{\do\/}
+\def\UrlBigBreaks{}
+\raggedright
+
 \bibitem{http-semantics}
-Fielding R., Nottingham M., Reschke J. HTTP Semantics. RFC 9110.
---- 2022. --- URL: \url{https://www.rfc-editor.org/rfc/rfc9110.html}
-(дата обращения: 28.10.2026).
+Fielding~R., Nottingham~M., Reschke~J. HTTP Semantics [Электронный ресурс].
+--- RFC~9110. --- 2022. --- DOI: \href{https://doi.org/10.17487/RFC9110}{10.17487/RFC9110}. ---\\
+URL:~\url{https://www.rfc-editor.org/rfc/rfc9110.html}
+(дата~обращения:~17.12.2026).
 
 \bibitem{http11}
-Fielding R., Nottingham M., Reschke J. HTTP/1.1. RFC 9112.
---- 2022. --- URL: \url{https://www.rfc-editor.org/rfc/rfc9112.html}
-(дата обращения: 28.10.2026).
+Fielding~R., Nottingham~M., Reschke~J. HTTP/1.1 [Электронный ресурс].
+--- RFC~9112. --- 2022. --- DOI: \href{https://doi.org/10.17487/RFC9112}{10.17487/RFC9112}. ---\\
+URL:~\url{https://www.rfc-editor.org/rfc/rfc9112.html}
+(дата~обращения:~17.12.2026).
 
-\bibitem{pthreads} Apple. pthread\_create(3). MacOSX SDK 27.0.
-Раздел 3 системного руководства macOS.
-\bibitem{select} Apple. select(2), pselect(2). MacOSX SDK 27.0.
-Раздел 2 системного руководства macOS.
-\bibitem{accept} Apple. accept(2). MacOSX SDK 27.0.
-Раздел 2 системного руководства macOS.
-\bibitem{open} Apple. open(2), openat(2). MacOSX SDK 27.0.
-Раздел 2 системного руководства macOS.
-\bibitem{sendfile} Apple. sendfile(2). MacOSX SDK 27.0.
-Раздел 2 системного руководства macOS.
-\bibitem{stdio} Apple. flockfile(3). MacOSX SDK 27.0.
-Раздел 3 системного руководства macOS.
+\bibitem{pthreads}
+pthread\_create [Электронный ресурс] // IEEE Std~1003.1-2024. ---\\
+URL:~\href{https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_create.html}%
+{https://pubs.opengroup.org/onlinepubs/9799919799/\allowbreak functions/pthread\_create.html}
+(дата~обращения:~17.12.2026).
+
+\bibitem{select}
+pselect, select [Электронный ресурс] // IEEE Std~1003.1-2024. ---\\
+URL:~\url{https://pubs.opengroup.org/onlinepubs/9799919799/functions/pselect.html}
+(дата~обращения:~17.12.2026).
+
+\bibitem{accept}
+accept [Электронный ресурс] // IEEE Std~1003.1-2024. ---\\
+URL:~\url{https://pubs.opengroup.org/onlinepubs/9799919799/functions/accept.html}
+(дата~обращения:~17.12.2026).
+
+\bibitem{open}
+open, openat [Электронный ресурс] // IEEE Std~1003.1-2024. ---\\
+URL:~\url{https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html}
+(дата~обращения:~17.12.2026).
+
+\bibitem{sendfile}
+Apple Inc. sendfile(2) [Электронный ресурс] // Mac OS X Manual Pages.
+--- 2006. ---
+URL:~\url{https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/sendfile.2.html}
+(дата~обращения:~17.12.2026).
+
+\bibitem{stdio}
+flockfile [Электронный ресурс] // IEEE Std~1003.1-2024. ---\\
+URL:~\url{https://pubs.opengroup.org/onlinepubs/9799919799/functions/flockfile.html}
+(дата~обращения:~17.12.2026).
 \end{thebibliography}
