@@ -10,6 +10,7 @@ static int number(const char *text, unsigned max, unsigned *value)
 {
     char *end = NULL;
     errno = 0;
+    // strtoul читает десятичное число. end укажет на первый лишний символ, например x в 80x.
     unsigned long parsed = strtoul(text, &end, 10);
     if (text[0] < '0' || text[0] > '9' || errno || *end ||
         parsed == 0 || parsed > max) {
@@ -52,6 +53,8 @@ int config_parse(struct config *config, int argc, char **argv)
         {NULL, 0, NULL, 0}
     };
     int option;
+    // getopt_long за один вызов разбирает один параметр. Для --port 8080 получим код p
+    // и строку 8080 в optarg. Когда параметры закончатся, функция вернёт −1.
     while ((option = getopt_long(argc, argv, "", options, NULL)) != -1) {
         switch (option) {
         case 'a': config->address = optarg; break;

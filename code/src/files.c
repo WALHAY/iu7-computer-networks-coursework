@@ -82,6 +82,7 @@ int files_open(int root_fd, const char *target, struct static_file *file)
     char *parts[HTTP_TARGET_LIMIT / 2];
     size_t count = 0;
     char *save = NULL;
+    // strtok_r заменяет разделители нулевыми байтами. С NULL продолжает разбор с позиции save.
     for (char *p = strtok_r(path, "/", &save); p; p = strtok_r(NULL, "/", &save)) {
         if (p[0] == '.') return 403;
         parts[count++] = p;
@@ -94,7 +95,8 @@ int files_open(int root_fd, const char *target, struct static_file *file)
         // O_NOFOLLOW запрещает ссылки на каждом шаге, O_NONBLOCK не даёт зависнуть при открытии FIFO.
         int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
         if (i + 1 < count || trailing_slash) flags |= O_DIRECTORY;
-        // Открываем имя относительно уже проверенного каталога, не собирая абсолютный путь.
+        // openat ищет name внутри каталога directory и возвращает новый дескриптор или −1.
+        // Для /img/a.png сначала открываем img от корня, затем a.png относительно img.
         opened = openat(directory, name, flags);
         int error = errno;
         // Корень общий для пула, а промежуточные каталоги принадлежат только этому запросу.
@@ -108,6 +110,7 @@ int files_open(int root_fd, const char *target, struct static_file *file)
         opened = openat(root_fd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         if (opened < 0) return file_error(errno);
     }
+    // fstat заполняет info по открытому дескриптору. Из st_mode узнаём тип и права, из st_size — размер.
     if (fstat(opened, &info) < 0) {
         close(opened);
         return 500;

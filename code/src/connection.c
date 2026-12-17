@@ -17,6 +17,7 @@
 uint64_t monotonic_ms(void)
 {
     struct timespec now;
+    // CLOCK_MONOTONIC измеряет прошедшее время. Перевод системных часов не сдвинет тайм-аут.
     clock_gettime(CLOCK_MONOTONIC, &now);
     return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
 }
@@ -75,10 +76,13 @@ static bool prepare(struct connection *connection, int status,
 
 bool connection_read(struct connection *connection, int root_fd)
 {
-    // TCP может разбить заголовки между чтениями. Дописываем новые байты к уже принятым.
+    // recv читает из сокета в свободную часть буфера. Один запрос может прийти за несколько чтений.
+    // Результат — число байтов, 0 при завершении передачи клиентом или −1 при ошибке.
     ssize_t received = recv(connection->fd, connection->input + connection->input_size,
                             HTTP_HEADER_LIMIT - connection->input_size, 0);
     if (received < 0) {
+        // При EAGAIN или EWOULDBLOCK данных пока нет, при EINTR чтение прервал сигнал.
+        // Возвращаем true, чтобы поток сохранил клиента до следующего события.
         if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) return true;
         connection->outcome = "read_error";
         return false;
@@ -122,6 +126,8 @@ static bool write_error(struct connection *connection)
 
 static ssize_t send_file(struct connection *connection, size_t count)
 {
+    // sendfile просит ядро передать данные из файла в сокет начиная с file_offset.
+    // На macOS через адрес sent задаём предел и получаем фактическое число переданных байтов.
     off_t sent = (off_t)count;
     int result = sendfile(connection->file_fd, connection->fd,
                           connection->file_offset, &sent, NULL, 0);
@@ -141,6 +147,8 @@ bool connection_write(struct connection *connection)
         ssize_t sent;
         // Сначала досылаем заголовки. Для HEAD на этом ответ заканчивается.
         if (connection->header_sent < connection->header_size) {
+            // send возвращает число байтов, которые приняло ядро. Оно может быть меньше длины буфера.
+            // Если из 100 байтов ушло 60, в следующий раз начнём со смещения 60 и запросим ещё 40.
             sent = send(connection->fd, connection->header + connection->header_sent,
                         connection->header_size - connection->header_sent, 0);
             if (sent < 0) return write_error(connection);

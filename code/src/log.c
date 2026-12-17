@@ -11,6 +11,8 @@ static FILE *stream;
 
 int log_open(const char *path)
 {
+    // O_APPEND добавляет записи в конец, O_CREAT создаёт файл при отсутствии.
+    // Права 0600 разрешают чтение и запись только владельцу нового файла.
     int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW |
                         O_NONBLOCK, 0600);
     if (fd < 0) return -1;
@@ -19,11 +21,13 @@ int log_open(const char *path)
         close(fd);
         return -1;
     }
+    // fdopen даёт интерфейс FILE для того же дескриптора. Теперь его закроет fclose.
     stream = fdopen(fd, "a");
     if (!stream) {
         close(fd);
         return -1;
     }
+    // При построчной буферизации перевод строки отправляет накопленный текст на запись.
     setvbuf(stream, NULL, _IOLBF, 0);
     return 0;
 }
@@ -38,6 +42,8 @@ void log_event(const char *level, const char *format, ...)
 {
     char message[1536];
     va_list args;
+    // va_start открывает доступ к аргументам после format. vsnprintf подставляет их в строку,
+    // ограничивая запись размером message. va_end завершает работу со списком.
     va_start(args, format);
     vsnprintf(message, sizeof(message), format, args);
     va_end(args);
