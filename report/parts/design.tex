@@ -14,34 +14,15 @@
 Только после этого можно запускать рабочие потоки.
 
 На рисунке~\ref{fig:main} показано, как порядок завершения зависит
-от результата создания пула. Если удалось создать только часть потоков,
+от результата создания пула. Ошибки подготовки объединены в одну
+ветвь; запрос справки завершается до запуска сервера. Если удалось создать только часть потоков,
 главный поток сразу устанавливает признак остановки. Он ожидает
 завершения каждого уже запущенного потока и только затем закрывает
 общие дескрипторы. Иначе рабочий поток мог бы обратиться к закрытому
 каталогу во время поиска файла.
 
 \begin{figure}[htbp]\centering\singlespacing
-\begin{tikzpicture}[flowchart]
-\node[terminal] (start) {Начало};
-\node[flowstep,below=of start] (setup) {Проверить параметры, открыть\\журнал и настроить сигналы};
-\node[flowstep,below=of setup] (listen) {Открыть каталог сайта\\и настроить сокет};
-\node[question,below=of listen] (ok) {Успех?};
-\node[flowstep,below=of ok] (spawn) {Создать рабочие потоки};
-\node[question,below=of spawn] (full) {Пул создан полностью?};
-\node[flowstep,below=of full] (wait) {Ждать SIGINT или SIGTERM};
-\node[flowstep,below=10mm of wait] (stop) {Запросить остановку и ждать\\завершения потоков};
-\node[flowstep,below=10mm of stop] (close) {Закрыть открытые ресурсы};
-\node[terminal,below=of close] (end) {Конец};
-\foreach \x/\y in {start/setup,setup/listen,listen/ok,spawn/full,wait/stop,stop/close,close/end}
-  \draw[pathline] (\x.south)--(\y.north);
-\draw[pathline] (ok.south)--node[branch,right]{Да}(spawn.north);
-\draw[pathline] (full.south)--node[branch,right]{Да}(wait.north);
-% Обходные ветви вливаются в поток до входа в блок.
-\coordinate (cleanup) at ([yshift=5mm]close.north);
-\coordinate (join) at ([yshift=5mm]stop.north);
-\draw[pathline] (ok.east)--node[branch,above]{Нет}++(30mm,0)|-(cleanup);
-\draw[pathline] (full.east)--node[branch,above]{Нет}++(15mm,0)|-(join);
-\end{tikzpicture}
+\input{flowcharts/main}
 \caption{Создание пула и освобождение общих ресурсов}\label{fig:main}
 \end{figure}
 
@@ -52,35 +33,15 @@
 сокета. Перед ожиданием поток проверяет сроки обслуживания и формирует
 два набора дескрипторов. В первый попадают сокеты, с которых нужно
 прочитать запрос, во второй --- сокеты с подготовленным ответом.
-Основной цикл показан на рисунке~\ref{fig:worker}.
+На рисунке~\ref{fig:worker} показана одна итерация при штатной работе:
+результат pselect() неотрицателен. После нижнего выхода управление
+возвращается к проверке остановки. При EINTR итерация повторяется,
+а другая ошибка pselect() приводит к остановке сервера и освобождению
+клиентов потока.
 
 \begin{figure}[htbp]\centering\singlespacing
-\begin{tikzpicture}[flowchart,node distance=7mm]
-\node[terminal] (start) {Начало};
-\node[question,below=of start] (stop) {Остановка?};
-\node[flowstep,right=16mm of stop] (close) {Закрыть сокеты и файлы\\клиентов потока};
-\node[terminal,below=of close] (end) {Конец};
-\node[flowstep,below=of stop] (sets) {Проверить тайм-ауты\\и собрать наборы сокетов};
-\node[flowstep,below=of sets] (wait) {Вызвать pselect()\\с тайм-аутом 1~с};
-\node[question,below=of wait] (ready) {Есть события?};
-\node[flowstep,below=of ready] (clients) {Обслужить готовые\\клиентские сокеты};
-\node[question,below=of clients] (listen) {Готов слушающий\\сокет?};
-\node[flowstep,below=of listen] (accept) {Принять до 16 подключений};
-\foreach \x/\y in {start/stop,close/end,sets/wait,wait/ready,clients/listen}
-  \draw[pathline] (\x.south)--(\y.north);
-\draw[pathline] (stop.east)--node[branch,above]{Да}(close.west);
-\draw[pathline] (stop.south)--node[branch,right]{Нет}(sets.north);
-\draw[pathline] (ready.south)--node[branch,right]{Да}(clients.north);
-\draw[pathline] (listen.south)--node[branch,right]{Да}(accept.north);
-% Все три пути возврата сходятся под последним блоком.
-\coordinate (turn) at ([yshift=-8mm]accept.south);
-\coordinate (back) at ([xshift=-12mm]accept.west);
-\draw[pathline] (ready.east)--node[branch,above]{Нет}++(30mm,0)|-([xshift=15mm]turn);
-\draw[pathline] (listen.east)--node[branch,above]{Нет}++(15mm,0)|-(turn);
-\draw[pathline] (accept.south)--(turn)-|(back |- ready.west);
-\draw[pathline] (back |- ready.west)|-(stop.west);
-\end{tikzpicture}
-\caption{Цикл рабочего потока при штатной работе}\label{fig:worker}
+\input{flowcharts/worker}
+\caption{Одна итерация рабочего потока при штатной работе}\label{fig:worker}
 \end{figure}
 
 Слушающий сокет общий для всего пула. Когда в очереди появляется
@@ -95,13 +56,16 @@ EAGAIN и продолжат работу~\cite{accept}. Для этого са�
 в 16 попыток за один проход позволяет вернуться к уже принятым клиентам
 даже при постоянном поступлении запросов.
 
+\clearpage
 \section{Выбор файла и подготовка ответа}
 
 Поток дописывает принятые данные в буфер размером 8192 байта.
 Если заголовки не закончились, а место ещё есть, обработка продолжается
 при следующей готовности сокета. При исчерпании буфера формируется
 ответ 431. На рисунке~\ref{fig:http} приведён алгоритм для полностью
-полученных заголовков.
+полученных заголовков без нулевых байтов. Вызов prepare() задаёт
+состояние отправки и формирует заголовки; при коде ошибки он также
+подготавливает текст сообщения, его тип и длину.
 
 Для доступа к файлу поток отделяет параметры запроса, декодирует путь
 и проверяет его компоненты. Функция openat() позволяет открывать каждый
@@ -116,24 +80,7 @@ EAGAIN и продолжат работу~\cite{accept}. Для этого са�
 
 \clearpage
 \begin{figure}[!ht]\centering\singlespacing
-\begin{tikzpicture}[flowchart]
-\node[terminal] (start) {Начало};
-\node[flowstep,below=of start] (parse) {Разобрать строку запроса\\и поля заголовков};
-\node[question,below=of parse] (valid) {Запрос допустим?};
-\node[flowstep,below=of valid] (open) {Проверить путь\\и открыть ресурс};
-\node[question,below=of open] (found) {Файл доступен?};
-\node[flowstep,below=of found] (file) {Задать код 200, тип\\и размер файла};
-\node[flowstep,right=18mm of file] (error) {Задать код ошибки, тип\\и длину сообщения};
-\node[flowstep,below=12mm of file] (header) {Сформировать заголовки\\ответа};
-\node[terminal,below=of header] (end) {Конец};
-\foreach \x/\y in {start/parse,parse/valid,open/found,file/header,header/end}
-  \draw[pathline] (\x.south)--(\y.north);
-\draw[pathline] (valid.south)--node[branch,right]{Да}(open.north);
-\draw[pathline] (found.south)--node[branch,right]{Да}(file.north);
-\draw[pathline] (valid.east)--node[branch,above]{Нет}(error.north |- valid.east)--(error.north);
-\draw[pathline] (found.east)--node[branch,above]{Нет}(error.north |- found.east);
-\draw[pathline] (error.south)|-([yshift=6mm]header.north);
-\end{tikzpicture}
+\input{flowcharts/http}
 \caption{Подготовка ответа на HTTP-запрос}\label{fig:http}
 \end{figure}
 

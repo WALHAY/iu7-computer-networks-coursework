@@ -1,7 +1,10 @@
-.PHONY: all check clean
+.PHONY: all check diagrams clean
 
 all:
 	latexmk -pdf -interaction=nonstopmode -halt-on-error -file-line-error -outdir=build main.tex
+
+diagrams:
+	latexmk -pdf -interaction=nonstopmode -halt-on-error -file-line-error -outdir=build -jobname=flowcharts flowcharts/export.tex
 
 check: all
 	swift -e 'import PDFKit; let pdf = PDFDocument(url: URL(fileURLWithPath: "build/main.pdf"))!; print(pdf.pageCount, "страниц"); precondition((12...32).contains(pdf.pageCount))'

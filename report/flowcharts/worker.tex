@@ -1,0 +1,28 @@
+% Одна штатная итерация worker_run(): pselect() возвращает >= 0.
+% Сначала слияние listen, затем ready; остановка завершает поток отдельно.
+\begin{tikzpicture}[flowchart]
+\node[terminal] (start) at (-32,0) {Начало итерации};
+\node[question] (stop) at (-32,-20) {Остановка?};
+\node[subroutine] (close) at (-64,-42) {Закрыть сокеты\\и файлы клиентов};
+\node[terminal] (end) at (-64,-60) {Конец потока};
+\node[subroutine] (sets) at (0,-42) {Проверить сроки,\\собрать наборы\\дескрипторов};
+\node[subroutine] (wait) at (0,-65) {Вызвать pselect()\\с тайм-аутом 1 с};
+\node[question] (ready) at (0,-86) {Есть события?};
+\node[subroutine] (clients) at (-32,-107) {Обслужить готовые\\клиентские сокеты};
+\node[question] (listen) at (-32,-130) {Слушающий\\сокет готов?};
+\node[subroutine] (accept) at (-64,-152) {Принять до\\16 подключений};
+\coordinate (listenjoin) at (-32,-168);
+\coordinate (readyjoin) at (0,-180);
+\node[terminal] (next) at (0,-192) {Следующая итерация};
+\foreach \a/\b in {start/stop,close/end,sets/wait,wait/ready,clients/listen}
+  \draw[pathline] (\a.south) -- (\b.north);
+\draw[pathline] (stop.west) -- node[branch,above]{Да} (-64,-20) -- (close.north);
+\draw[pathline] (stop.east) -- node[branch,above]{Нет} (0,-20) -- (sets.north);
+\draw[pathline] (ready.west) -- node[branch,above]{Да} (-32,-86) -- (clients.north);
+\draw (ready.east) -- node[branch,above]{Нет} (64,-86) -- (64,-180) -- (readyjoin);
+\draw[pathline] (listen.west) -- node[branch,above]{Да} (-64,-130) -- (accept.north);
+\draw (listen.east) -- node[branch,above]{Нет} (0,-130) -- (0,-168) -- (listenjoin);
+\draw (accept.south) -- (-64,-168) -- (listenjoin);
+\draw (listenjoin) -- (-32,-180) -- (readyjoin);
+\draw[pathline] (readyjoin) -- (next.north);
+\end{tikzpicture}

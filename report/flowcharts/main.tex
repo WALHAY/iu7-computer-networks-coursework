@@ -1,0 +1,26 @@
+% Укрупнённая схема запуска: main() и server_run().
+% Внутренняя развилка full сливается раньше внешней ok.
+\begin{tikzpicture}[flowchart]
+\node[terminal] (start) at (0,0) {Начало};
+\node[subroutine] (setup) at (0,-17) {Разобрать ключи,\\открыть журнал,\\настроить сигналы};
+\node[subroutine] (listen) at (0,-39) {Открыть каталог\\и слушающий сокет};
+\node[question] (ok) at (0,-60) {Успех?};
+\node[subroutine] (spawn) at (-32,-81) {Создать потоки};
+\node[question] (full) at (-32,-102) {Пул создан\\полностью?};
+\node[subroutine] (wait) at (-64,-123) {Ждать SIGINT\\или SIGTERM};
+\coordinate (pooljoin) at (-32,-139);
+\node[subroutine] (stop) at (-32,-151) {Остановить пул,\\дождаться всех\\созданных потоков};
+\coordinate (setupjoin) at (0,-168);
+\node[subroutine] (close) at (0,-180) {Закрыть открытые\\общие ресурсы};
+\node[terminal] (end) at (0,-197) {Конец};
+\foreach \a/\b in {start/setup,setup/listen,listen/ok,spawn/full,close/end}
+  \draw[pathline] (\a.south) -- (\b.north);
+\draw[pathline] (ok.west) -- node[branch,above]{Да} (-32,-60) -- (spawn.north);
+\draw (ok.east) -- node[branch,above]{Нет} (64,-60) -- (64,-168) -- (setupjoin);
+\draw[pathline] (full.west) -- node[branch,above]{Да} (-64,-102) -- (wait.north);
+\draw (full.east) -- node[branch,above]{Нет} (0,-102) -- (0,-139) -- (pooljoin);
+\draw (wait.south) -- (-64,-139) -- (pooljoin);
+\draw[pathline] (pooljoin) -- (stop.north);
+\draw (stop.south) -- (-32,-168) -- (setupjoin);
+\draw[pathline] (setupjoin) -- (close.north);
+\end{tikzpicture}

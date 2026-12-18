@@ -1,0 +1,16 @@
+% Единицы координат — миллиметры. Шрифт и толщина не зависят от класса РПЗ.
+\tikzset{
+  flowchart/.style={x=1mm,y=1mm,font=\fontsize{12}{13}\selectfont,
+    line width=.9pt,every node/.style={align=center,inner sep=1mm}},
+  flowstep/.style={draw,minimum width=41.5mm,minimum height=14mm},
+  terminal/.style={draw,rounded corners=4mm,minimum width=30mm,minimum height=8mm},
+  question/.style={diamond,draw,aspect=2.4,minimum width=36mm,
+    minimum height=15mm,inner sep=0pt},
+  subroutine/.style={flowstep,path picture={
+    \draw ([xshift=2mm]path picture bounding box.south west) --
+          ([xshift=2mm]path picture bounding box.north west);
+    \draw ([xshift=-2mm]path picture bounding box.south east) --
+          ([xshift=-2mm]path picture bounding box.north east);}},
+  pathline/.style={-{Stealth[length=2mm,width=1.4mm]}},
+  branch/.style={font=\fontsize{11}{12}\selectfont,inner sep=.7mm}
+}

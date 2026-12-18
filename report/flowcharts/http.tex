@@ -1,0 +1,27 @@
+% connection_read() после получения полных заголовков, без нулевых байтов.
+% Два кода ошибки сохраняют разные причины отказа и сливаются попарно.
+\begin{tikzpicture}[flowchart]
+\node[terminal] (start) at (0,0) {Начало};
+\node[subroutine] (parse) at (0,-18) {Разобрать запрос\\и поля заголовков};
+\node[question] (valid) at (0,-40) {Запрос\\допустим?};
+\node[subroutine] (open) at (-32,-62) {Проверить путь\\и открыть ресурс};
+\node[question] (found) at (-32,-84) {Файл\\доступен?};
+\node[flowstep] (file) at (-64,-108) {Задать код 200,\\тип и размер файла};
+\node[flowstep] (fileerror) at (0,-108) {Сохранить код\\ошибки доступа};
+\node[flowstep] (parseerror) at (64,-108) {Сохранить код\\ошибки запроса};
+\coordinate (filejoin) at (-32,-124);
+\coordinate (requestjoin) at (0,-136);
+\node[subroutine] (header) at (0,-152) {Подготовить ответ\\по коду результата\\(prepare)};
+\node[terminal] (end) at (0,-172) {Конец};
+\foreach \a/\b in {start/parse,parse/valid,open/found,header/end}
+  \draw[pathline] (\a.south) -- (\b.north);
+\draw[pathline] (valid.west) -- node[branch,above]{Да} (-32,-40) -- (open.north);
+\draw[pathline] (valid.east) -- node[branch,above]{Нет} (64,-40) -- (parseerror.north);
+\draw[pathline] (found.west) -- node[branch,above]{Да} (-64,-84) -- (file.north);
+\draw[pathline] (found.east) -- node[branch,above]{Нет} (0,-84) -- (fileerror.north);
+\draw (file.south) -- (-64,-124) -- (filejoin);
+\draw (fileerror.south) -- (0,-124) -- (filejoin);
+\draw (filejoin) -- (-32,-136) -- (requestjoin);
+\draw (parseerror.south) -- (64,-136) -- (requestjoin);
+\draw[pathline] (requestjoin) -- (header.north);
+\end{tikzpicture}
