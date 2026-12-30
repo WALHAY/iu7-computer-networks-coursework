@@ -91,6 +91,8 @@ Python используется только для тестов и измере
 
 ## Документация
 
+- [Задание на курсовую работу](report/tz.pdf) и [титульный лист с заданием в формате ODT](report/titul-kolokolov.odt).
+- [Разбор исходного кода по функциям](docs/CODE_GUIDE.md)
 - [РПЗ на LaTeX и инструкция сборки](report/README.md) — `make -C report`, результат `report/build/main.pdf`.
 - [Требования и границы этапа](docs/REQUIREMENTS.md)
 - [Архитектура и владение ресурсами](docs/ARCHITECTURE.md)
