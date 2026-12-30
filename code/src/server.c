@@ -93,7 +93,6 @@ static void accept_clients(struct worker *worker, struct connection **clients,
                            uint64_t *retry_after)
 {
     struct server *server = worker->server;
-    /* A burst of new clients must not starve existing transfers. */
     for (unsigned i = 0; i < 16 && !atomic_load(&server->stop); ++i) {
         if (!reserve(server)) break;
         struct sockaddr_in address;
@@ -166,7 +165,7 @@ static void *worker_run(void *argument)
             log_event("ERROR", "worker=%u pselect: %s", worker->id, strerror(errno));
             atomic_store(&server->failed, true);
             atomic_store(&server->stop, true);
-            kill(getpid(), SIGTERM); /* Wake the main thread in sigwait(). */
+            kill(getpid(), SIGTERM);
             break;
         }
         if (!ready) continue;

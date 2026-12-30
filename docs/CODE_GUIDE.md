@@ -1,8 +1,8 @@
 # Как читать статический HTTP-сервер
 
-**Начни с [main.c](../code/src/main.c#L7), затем открой [server_run](../code/src/server.c#L212) и [worker_run](../code/src/server.c#L135).** Это три разных масштаба работы программы. Первый отвечает за весь запуск, второй за время жизни пула, третий за то, что один поток делает много раз в секунду под нагрузкой.
+**Начни с [main.c](../code/src/main.c#L7), затем открой [server_run](../code/src/server.c#L211) и [worker_run](../code/src/server.c#L134).** Это три разных масштаба работы программы. Первый отвечает за весь запуск, второй за время жизни пула, третий за то, что один поток делает много раз в секунду под нагрузкой.
 
-Гид относится к версии сервера для macOS в ветке `master`. Под заголовком каждой функции приведён её полный код, а ниже — разбор. Ссылки у функций ведут к первой строке их определения в `code/src`. В ветке с комментариями номера строк отличаются, там удобнее искать по имени функции.
+Гид относится к версии сервера для macOS в ветке `main`. Под заголовком каждой функции приведён её полный код, а ниже — разбор. Ссылки у функций ведут к первой строке их определения в `code/src`. В ветке `study/line-comments` номера строк отличаются, там удобнее искать по имени функции.
 
 ## Маршрут чтения
 
@@ -193,7 +193,7 @@ struct worker {
 - `struct worker` создаётся для каждого рабочего потока. В ней его номер `id` и ссылка на общий сервер.
 - Массив `clients` объявлен **внутри** `worker_run`. У каждого вызова функции собственная таблица. Потоки одного процесса видят общие дескрипторы, но по логике программы с конкретным клиентом работает только тот, кто его принял.
 
-### [server_run()](../code/src/server.c#L212)
+### [server_run()](../code/src/server.c#L211)
 
 ```c
 int server_run(const struct config *config)
@@ -280,7 +280,7 @@ pthread_create(&threads[started], NULL, worker_run, &workers[started]);
 
 `pthread_join(threads[i], NULL)` ждёт выхода конкретного потока. Только после всех `join` главный поток закрывает `listener` и `root_fd`. Функция возвращает 1 при установленном `failed`, иначе 0.
 
-### [setup_signals()](../code/src/server.c#L193)
+### [setup_signals()](../code/src/server.c#L192)
 
 ```c
 static int setup_signals(sigset_t *signals)
@@ -382,7 +382,7 @@ static int prepare_socket(int fd)
 
 Выражение `status | O_NONBLOCK` включает нужный бит, сохраняя прежние флаги. При успехе возвращается тот же `fd`. При ошибке настройки функция сохраняет `errno`, закрывает сокет и восстанавливает причину ошибки. При уже отрицательном `fd` сразу возвращает `-1`.
 
-### [worker_run()](../code/src/server.c#L135)
+### [worker_run()](../code/src/server.c#L134)
 
 ```c
 static void *worker_run(void *argument)
@@ -419,7 +419,7 @@ static void *worker_run(void *argument)
             log_event("ERROR", "worker=%u pselect: %s", worker->id, strerror(errno));
             atomic_store(&server->failed, true);
             atomic_store(&server->stop, true);
-            kill(getpid(), SIGTERM); /* Wake the main thread in sigwait(). */
+            kill(getpid(), SIGTERM);
             break;
         }
         if (!ready) continue;
@@ -489,7 +489,6 @@ static void accept_clients(struct worker *worker, struct connection **clients,
                            uint64_t *retry_after)
 {
     struct server *server = worker->server;
-    /* A burst of new clients must not starve existing transfers. */
     for (unsigned i = 0; i < 16 && !atomic_load(&server->stop); ++i) {
         if (!reserve(server)) break;
         struct sockaddr_in address;
